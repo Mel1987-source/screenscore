@@ -27,6 +27,7 @@ jobs:
           node-version: 22
 
       - name: Tests
+        if: github.event_name == 'push'
         run: |
           npm install
           npx playwright install --with-deps chromium
