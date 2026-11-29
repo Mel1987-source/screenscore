@@ -2,7 +2,7 @@ import { NON_FICTION_TV, genreSelectHtml, isInWatchlist, rankAndShow, requireImd
 import { $, dateStr, escapeHtml, genreNames, includeAnimation, normalize, periodRange, setStatus, state } from "./core.js";
 import { openDetails } from "./details.js";
 import { beginLoad, discoverParams } from "./discover.js";
-import { hasImdbData, queryImdbData } from "./imdbData.js";
+import { TWIST, hasImdbData, hasTwistTags, queryImdbData } from "./imdbData.js";
 import { finalCombinedScore, primaryRating } from "./ratings.js";
 import { apiWithRetry, fetchPages, mapLimit } from "./tmdb.js";
 
@@ -119,6 +119,10 @@ export function v24Mood() {
     runTool("Τι διάθεση έχω;", async () => {
       const isStale = beginLoad();
       const mood = MOODS[Number($("moodChoice").value)];
+      if (hasImdbData() && mood.keyword && hasTwistTags()) {
+        showDatasetList(queryImdbData({ type: $("moodType").value, genre: TWIST }), `Διάθεση: ${mood.label}`);
+        return;
+      }
       if (hasImdbData() && !mood.keyword) {
         const items = queryImdbData({ type: $("moodType").value, genreExpr: { movie: mood.movie, tv: mood.tv } });
         showDatasetList(items, `Διάθεση: ${mood.label}`);

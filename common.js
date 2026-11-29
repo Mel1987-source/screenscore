@@ -39,7 +39,7 @@ export function allGenres() {
 export function genreSelectHtml(id, selected = "", label = "Είδος") {
   return `<label for="${id}">${label}</label><select id="${id}"><option value="">Όλα τα είδη</option>${allGenres()
     .map(([gid, name]) => `<option value="${gid}"${String(gid) === String(selected) ? " selected" : ""}>${escapeHtml(name)}</option>`)
-    .join("")}</select>`;
+    .join("")}<option value="twist"${selected === "twist" ? " selected" : ""}>Ανατροπή (plot twist)</option></select>`;
 }
 
 export function typeSelectHtml(id) {

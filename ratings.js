@@ -34,7 +34,10 @@ export function enrichImdb(items) {
     const fromData = datasetImdbFor(item);
     if (fromData) item._imdb = fromData;
     const d = datasetItem(item);
-    if (d) item._where = d._where;
+    if (d) {
+      item._where = d._where;
+      item._tags = d._tags;
+    }
   }
 }
 

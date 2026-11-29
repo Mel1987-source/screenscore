@@ -171,20 +171,54 @@ async function tmdbGet(pathAndQuery, attempt = 0) {
   if (!res.ok) throw new Error(`TMDB ${res.status} for ${pathAndQuery}`);
   return res.json();
 }
-// All TMDB ids (per type) offered by one service in Cyprus. Splits by year when a list exceeds TMDB's 500-page cap.
-async function catalogue(type, providerIds, from = 1900, to = new Date().getFullYear() + 1) {
+// All TMDB ids (per type) matching a /discover filter. Splits by year when a list exceeds TMDB's 500-page cap.
+async function collect(type, filter, from = 1900, to = new Date().getFullYear() + 1) {
   const dateField = type === "movie" ? "primary_release_date" : "first_air_date";
-  const base = `/discover/${type}?watch_region=${REGION}&with_watch_providers=${providerIds.join("|")}&with_watch_monetization_types=flatrate|free|ads&${dateField}.gte=${from}-01-01&${dateField}.lte=${to}-12-31&sort_by=popularity.desc`;
+  const base = `/discover/${type}?${filter}&${dateField}.gte=${from}-01-01&${dateField}.lte=${to}-12-31&sort_by=popularity.desc`;
   const first = await tmdbGet(`${base}&page=1`);
   if (first.total_pages > 500 && to > from) {
     const mid = Math.floor((from + to) / 2);
-    const [a, b] = await Promise.all([catalogue(type, providerIds, from, mid), catalogue(type, providerIds, mid + 1, to)]);
+    const [a, b] = await Promise.all([collect(type, filter, from, mid), collect(type, filter, mid + 1, to)]);
     return new Set([...a, ...b]);
   }
   const ids = new Set(first.results.map((r) => r.id));
   for (let page = 2; page <= Math.min(first.total_pages, 500); page++) (await tmdbGet(`${base}&page=${page}`)).results.forEach((r) => ids.add(r.id));
   return ids;
 }
+// Everything one service offers in Cyprus.
+function catalogue(type, providerIds) {
+  return collect(type, `watch_region=${REGION}&with_watch_providers=${providerIds.join("|")}&with_watch_monetization_types=flatrate|free|ads`);
+}
+
+// ===== Tags from TMDB keywords: bit 1 = plot twist =====
+const TAGS = [{ bit: 1, name: "plot twist", keywords: ["plot twist", "twist ending", "surprise ending"] }];
+async function keywordTags() {
+  const tags = { movie: new Map(), tv: new Map() };
+  for (const tag of TAGS) {
+    try {
+      const ids = [];
+      for (const kw of tag.keywords) {
+        const r = await tmdbGet(`/search/keyword?query=${encodeURIComponent(kw)}&page=1`);
+        // Exact keyword names only, so "twist ending" does not pull in unrelated keywords such as "oliver twist".
+        (r.results || []).filter((k) => k.name.toLowerCase() === kw).forEach((k) => ids.push(k.id));
+      }
+      if (!ids.length) {
+        console.log(`  ${tag.name}: no TMDB keyword found`);
+        continue;
+      }
+      for (const type of ["movie", "tv"]) {
+        const set = await collect(type, `with_keywords=${[...new Set(ids)].join("|")}`);
+        set.forEach((id) => tags[type].set(id, (tags[type].get(id) || 0) | tag.bit));
+        console.log(`  ${tag.name} ${type}: ${set.size} titles (keyword ids ${[...new Set(ids)].join(",")})`);
+      }
+    } catch (e) {
+      // Tags are a bonus: a failure here must not stop the ratings update.
+      console.log(`  ${tag.name} skipped: ${e.message}`);
+    }
+  }
+  return tags;
+}
+
 async function streamingAvailability() {
   const where = { movie: new Map(), tv: new Map() };
   try {
@@ -217,6 +251,8 @@ async function main() {
   console.log(`Streaming availability in ${REGION} (Netflix, Cinobo)…`);
   const where = await streamingAvailability();
   const cinobo = await cinoboImdbIds(where, map);
+  console.log("Keyword tags (plot twist)…");
+  const tags = await keywordTags();
   console.log(`Reading IMDb ratings (votes ≥ ${MIN_VOTES}, Cinobo ≥ ${CINOBO_MIN_VOTES}, rating ≥ ${MIN_RATING})…`);
   const ratings = await readRatings(cinobo);
   console.log(`  ${ratings.size} rated titles pass the thresholds`);
@@ -230,7 +266,7 @@ async function main() {
     const rec = map[t.imdb];
     if (!rec || rec[0] === 0) continue;
     const [tmdbId, type, name, date, poster, genreIds, lang, backdrop] = rec;
-    rows.push([Number(t.imdb.slice(2)), tmdbId, type, name || t.name, date || (t.year ? `${t.year}-01-01` : ""), Math.round(t.rating * 10), t.votes, t.runtime, genreIds, lang, poster, t.votes >= BACKDROP_MIN_VOTES ? backdrop : "", where[type ? "tv" : "movie"].get(tmdbId) || 0]);
+    rows.push([Number(t.imdb.slice(2)), tmdbId, type, name || t.name, date || (t.year ? `${t.year}-01-01` : ""), Math.round(t.rating * 10), t.votes, t.runtime, genreIds, lang, poster, t.votes >= BACKDROP_MIN_VOTES ? backdrop : "", where[type ? "tv" : "movie"].get(tmdbId) || 0, tags[type ? "tv" : "movie"].get(tmdbId) || 0]);
   }
   rows.sort((a, b) => b[6] - a[6]);
   const out = {
@@ -239,7 +275,8 @@ async function main() {
     minVotes: MIN_VOTES,
     cinoboMinVotes: CINOBO_MIN_VOTES,
     minRating: MIN_RATING,
-    fields: ["imdb", "tmdb", "type", "title", "date", "rating10", "votes", "runtime", "genres", "lang", "poster", "backdrop", "where"],
+    fields: ["imdb", "tmdb", "type", "title", "date", "rating10", "votes", "runtime", "genres", "lang", "poster", "backdrop", "where", "tags"],
+    tags: Object.fromEntries(TAGS.map((t) => [t.bit, t.name])),
     services: Object.fromEntries(SERVICES.map((s) => [s.bit, s.name])),
     rows,
   };

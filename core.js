@@ -142,7 +142,9 @@ export function genreOptions() {
     }
   });
   $("genreFilter").innerHTML =
-    '<option value="all">Όλα τα είδη</option>' + list.map((g) => `<option value="${g.id}">${g.name}</option>`).join("");
+    '<option value="all">Όλα τα είδη</option>' +
+    list.map((g) => `<option value="${g.id}">${g.name}</option>`).join("") +
+    '<option value="twist">Ανατροπή (plot twist)</option>';
 }
 
 export function titleOf(x, type) {

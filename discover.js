@@ -1,5 +1,5 @@
 import { $, dateParams, dateStr, escapeHtml, genreForType, includeAnimation, normalize, periodRange, setStatus, state } from "./core.js";
-import { hasImdbData, imdbDataDate, queryImdbData } from "./imdbData.js";
+import { TWIST, hasImdbData, imdbDataDate, queryImdbData, staleDataWarning } from "./imdbData.js";
 import { CINOBO_MIN_VOTES, MIN_IMDB_RATING, MIN_IMDB_VOTES, enrichImdb, finalCombinedScore, finalSort, imdbCoverageNote, isEligible } from "./ratings.js";
 import { renderResults, renderSkeleton } from "./render.js";
 import { updateUrlFromFilters } from "./router.js";
@@ -55,7 +55,9 @@ export function discoverParams(type, sort) {
     const f = type === "movie" ? "primary_release_date" : "first_air_date";
     params[`${f}.lte`] = params[`${f}.lte`] && params[`${f}.lte`] < dateStr(new Date()) ? params[`${f}.lte`] : dateStr(new Date());
   }
-  if (state.genre !== "all") {
+  if (state.genre === TWIST) {
+    // Plot twist is a TMDB keyword tag carried in the IMDb data; candidates are filtered by it afterwards.
+  } else if (state.genre !== "all") {
     const g = genreForType(state.genre, type);
     if (g === null) return null; // this genre does not exist for this media type
     params.with_genres = g;
@@ -97,7 +99,7 @@ function showFromImdbData(type) {
   });
   state.items = finalSort(items, state.sort).slice(0, 100);
   renderResults();
-  setStatus(`Ολοκληρώθηκε · Top ${state.items.length} · ${SORT_LABEL[state.sort]} · δεδομένα IMDb ${imdbDataDate()} · ≥${MIN_IMDB_VOTES} ψήφοι (Cinobo ≥${CINOBO_MIN_VOTES})`);
+  setStatus(`Ολοκληρώθηκε · Top ${state.items.length} · ${SORT_LABEL[state.sort]} · δεδομένα IMDb ${imdbDataDate()} · ≥${MIN_IMDB_VOTES} ψήφοι (Cinobo ≥${CINOBO_MIN_VOTES})${staleDataWarning()}`);
   updateUrlFromFilters();
 }
 export async function loadDiscover() {
@@ -142,7 +144,7 @@ export async function loadDiscover() {
     // lists keep only titles that have one, and are ranked by IMDb. Search keeps everything, in TMDB's relevance order.
     enrichImdb(rows);
     // Search too shows only titles that meet the rules (IMDb ≥6.0 from ≥500 votes).
-    let pool = rows.filter((x) => isEligible(x) && finalCombinedScore(x) >= minRating && matchesService(x));
+    let pool = rows.filter((x) => isEligible(x) && finalCombinedScore(x) >= minRating && matchesService(x) && (state.query || state.genre !== TWIST || x._tags & 1));
     state.items = state.query ? pool.slice(0, 100) : finalSort(pool, state.sort).slice(0, 100);
     renderResults();
     setStatus(

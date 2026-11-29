@@ -1,25 +1,28 @@
 {
-  "name": "Καιρός",
-  "short_name": "Καιρός",
-  "lang": "el",
+  "name": "ScreenScore — Cinema",
+  "short_name": "ScreenScore",
+  "version": "36.0.0",
+  "description": "Movie and series discovery ranked by IMDb rating.",
   "start_url": "./",
-  "scope": "./",
   "display": "standalone",
-  "background_color": "#191932",
-  "theme_color": "#091427",
+  "background_color": "#ffffff",
+  "theme_color": "#101522",
+  "orientation": "portrait",
   "icons": [
     {
-      "src": "icon-192.png",
+      "src": "cinema-icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "icon-512.png",
+      "src": "cinema-icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "icon-maskable-512.png",
+      "src": "cinema-icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

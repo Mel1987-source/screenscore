@@ -38,7 +38,17 @@ const dataSrv = http
     const json = (o) => s.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(o));
     if (/^\/3\/watch\/providers\/(movie|tv)$/.test(u.pathname))
       return json({ results: [{ provider_id: 8, provider_name: "Netflix" }, { provider_id: 1796, provider_name: "Netflix basic with Ads" }, { provider_id: 555, provider_name: "Cinobo" }, { provider_id: 9, provider_name: "Amazon Prime Video" }] });
+    if (u.pathname === "/3/search/keyword") {
+      const q = u.searchParams.get("query");
+      return json({ results: q === "plot twist" ? [{ id: 901, name: "plot twist" }, { id: 902, name: "oliver twist" }] : q === "twist ending" ? [{ id: 903, name: "twist ending" }] : [] });
+    }
     const dm = u.pathname.match(/^\/3\/discover\/(movie|tv)$/);
+    if (dm && u.searchParams.has("with_keywords")) {
+      // Plot twist: ids divisible by 5 (only if the exact keyword ids were used)
+      if (u.searchParams.get("with_keywords") !== "901|903") return json({ page: 1, total_pages: 1, results: [] });
+      const ids = Array.from({ length: 3000 }, (_, i) => i + 1).filter((n) => n % 5 === 0);
+      return json({ page: 1, total_pages: 1, results: ids.map((id) => ({ id })) });
+    }
     if (dm) {
       // Netflix: ids divisible by 3 · Cinobo: ids divisible by 7 (2 pages each, to exercise paging)
       const prov = u.searchParams.get("with_watch_providers");
@@ -115,10 +125,26 @@ async function setup(ctx, init) {
   }, init);
 }
 const status = (page) => page.textContent("#statusText");
-const waitStatus = (page, re) => page.waitForFunction((s) => new RegExp(s).test(document.getElementById("statusText").textContent), re.source, { timeout: 20000 });
+const waitStatus = (page, re) =>
+  page.waitForFunction((s) => new RegExp(s).test(document.getElementById("statusText").textContent), re.source, { timeout: 30000 }).catch(async (e) => {
+    // Explain *why* the app did not get there: usually a missing or outdated file after an incomplete upload.
+    const missing = [];
+    for (const f of fs.readdirSync(repo).filter((f) => f.endsWith(".js") && !["sw.js", "worker-api.js"].includes(f))) {
+      const src = fs.readFileSync(path.join(repo, f), "utf8");
+      for (const m of src.matchAll(/from "\.\/([\w-]+\.js)"/g)) if (!fs.existsSync(path.join(repo, m[1]))) missing.push(`${f} → ${m[1]}`);
+    }
+    console.log("\n=== The app did not finish loading ===");
+    console.log("Status line:", await page.textContent("#statusText").catch(() => "?"));
+    console.log("Page errors:", errors.length ? errors.join(" | ") : "none");
+    if (typeof consoleErrors !== "undefined" && consoleErrors.length) console.log("Console errors:", [...new Set(consoleErrors)].slice(0, 5).join(" | "));
+    if (missing.length) console.log("MISSING FILES (upload them again):", [...new Set(missing)].join(", "));
+    throw e;
+  });
 const browser = await chromium.launch();
 const ctxA = await browser.newContext(); await setup(ctxA, { screenscore_tmdb_key: "abc" });
 const page = await ctxA.newPage(); page.on("pageerror", (e) => errors.push(e.message));
+const consoleErrors = [];
+page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
 let t0 = Date.now();
 await page.goto("http://localhost:8770/"); await waitStatus(page, /δεδομένα IMDb/);
 ok("dataset main list", (await page.$$("#results .movie-card")).length === 100, `${Date.now() - t0} ms · ${await status(page)}`);
@@ -168,6 +194,12 @@ for (const [file, expect] of [[path.join(root, "ratings.csv"), /Νέοι: 2 · �
 }
 const wl = await page.evaluate(() => JSON.parse(localStorage.getItem("screenscore_watchlist")).map((x) => [x._title, x._watchStatus, x.personalRating, x.watchedDate]));
 ok("imported data correct", wl.length === 3 && wl.some((x) => x[2] === 9 && x[1] === "watched" && x[3] === "2024-03-01") && wl.some((x) => x[0] === "Some Film" && x[2] === 9), JSON.stringify(wl));
+// Plot twist category
+await page.selectOption("#genreFilter", "twist"); await waitStatus(page, /δεδομένα IMDb/);
+const twistIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
+ok("plot twist category (exact keywords only)", twistIds.length > 0 && twistIds.every((id) => id % 5 === 0), `${twistIds.length} titles`);
+ok("plot twist in URL", page.url().includes("genre=twist"));
+await page.selectOption("#genreFilter", "all"); await waitStatus(page, /δεδομένα IMDb/);
 // Netflix / Cinobo
 const chipsOk = await page.$$eval("#results .movie-card", (n) =>
   n.every((c) => {

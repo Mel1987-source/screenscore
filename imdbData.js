@@ -25,15 +25,27 @@ export function loadImdbData() {
       .catch(() => null);
   return loading;
 }
+// "Genre" value for the plot-twist category (a TMDB keyword tag, not a TMDB genre).
+export const TWIST = "twist";
+export function hasTwistTags() {
+  return Boolean(data?.items.some((x) => x._tags & 1));
+}
 export function hasImdbData() {
   return Boolean(data);
+}
+// Hours since the data was built; the daily job normally keeps this under ~27.
+export function imdbDataAgeHours() {
+  return data ? (Date.now() - new Date(data.generated).getTime()) / 3600000 : 0;
+}
+export function staleDataWarning() {
+  return data && imdbDataAgeHours() > 36 ? ` · ⚠ δεδομένα ${Math.floor(imdbDataAgeHours() / 24)} ημερών: η καθημερινή ενημέρωση στο GitHub δεν ολοκληρώθηκε` : "";
 }
 export function imdbDataDate() {
   return data ? new Date(data.generated).toLocaleDateString("el-GR") : "";
 }
 
 function rowToItem(r) {
-  const [imdb, tmdb, type, title, date, rating10, votes, runtime, genreIds, lang, poster, backdrop, where] = r;
+  const [imdb, tmdb, type, title, date, rating10, votes, runtime, genreIds, lang, poster, backdrop, where, tags] = r;
   const media_type = type === 1 ? "tv" : "movie";
   const base = {
     id: tmdb,
@@ -52,6 +64,7 @@ function rowToItem(r) {
   x._runtime = runtime || 0;
   x._fromDataset = true;
   x._where = where || 0; // 1 = Netflix, 2 = Cinobo (Cyprus)
+  x._tags = tags || 0; // 1 = plot twist (TMDB keywords)
   x._imdb = { rating: rating10 / 10, votes, imdbID: `tt${String(imdb).padStart(7, "0")}` };
   return x;
 }
@@ -90,7 +103,9 @@ export function queryImdbData(f = {}) {
     if (f.type && f.type !== "all" && x.media_type !== f.type) return false;
     const ids = x.genre_ids;
     if (!includeAnimation() && String(f.genre) !== "16" && ids.includes(16)) return false;
-    if (f.genre && f.genre !== "all") {
+    if (f.genre === TWIST) {
+      if (!(x._tags & 1)) return false;
+    } else if (f.genre && f.genre !== "all") {
       const g = genreForType(f.genre, x.media_type);
       if (g === null || !ids.includes(Number(g))) return false;
     }
