@@ -37,6 +37,8 @@ export function enrichImdb(items) {
     if (d) {
       item._where = d._where;
       item._tags = d._tags;
+      if (d._orig) item._orig = d._orig;
+      if (d._alt) item._alt = d._alt;
     }
   }
 }
@@ -87,6 +89,7 @@ export function smoothedRankingScore(x) {
 
 export function sortCandidates(arr, mode) {
   const pop = (x) => Number(x.popularity) || 0;
+  if (mode === "none") return arr; // caller has already ordered the list
   if (mode === "popular") arr.sort((a, b) => pop(b) - pop(a));
   else if (mode === "votes") arr.sort((a, b) => voteCountForConfidence(b) - voteCountForConfidence(a) || pop(b) - pop(a));
   else if (mode === "newest") arr.sort((a, b) => (b._date || "").localeCompare(a._date || "") || pop(b) - pop(a));

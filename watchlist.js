@@ -1,6 +1,6 @@
 import { $, genres, state } from "./core.js";
 import { rememberRuntime } from "./details.js";
-import { finalCombinedScore } from "./ratings.js";
+import { enrichImdb, finalCombinedScore } from "./ratings.js";
 import { renderCard, renderResults } from "./render.js";
 import { apiWithRetry, hasTmdbAccess } from "./tmdb.js";
 
@@ -74,6 +74,7 @@ export async function ensureRuntime(item) {
 }
 
 export function renderWatchlist() {
+  enrichImdb(state.watchlist); // saved titles show today's IMDb rating and Netflix/Cinobo availability
   const c = $("watchlist");
   c.innerHTML = "";
   const status = $("watchStatusFilter").value,

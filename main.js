@@ -1,13 +1,15 @@
+import { checkWatchlistArrivals } from "./alerts.js";
 import { openCompare, showAnalytics, v25ScoreEngine } from "./analysis.js";
-import { $, genreOptions, setStatus, state } from "./core.js";
-import { currentDetailItem, openTitleByKey } from "./details.js";
+import { $, escapeHtml, genreOptions, setStatus, state } from "./core.js";
+import { currentDetailItem, openDetails, openTitleByKey } from "./details.js";
 import { loadDiscover } from "./discover.js";
-import { loadRecommendations, openNewReleaseChoices, openPeopleSearch, pickTonight, v24Awards, v24Franchise, v24Mood, v24Runtime, v26HiddenGems } from "./discovery.js";
-import { hasImdbData, loadImdbData } from "./imdbData.js";
+import { loadRecommendations, openNewOnServices, openNewReleaseChoices, openPeopleSearch, pickTonight, v24Awards, v24Franchise, v24Mood, v24Runtime, v26HiddenGems } from "./discovery.js";
+import { fold, hasImdbData, loadImdbData, originalTitleOf, reloadImdbData, suggestTitles } from "./imdbData.js";
 import { openImport } from "./importer.js";
 import { importBackupFile, openBackup, v24FamilyList, v24Layout, v24SaveFilters, v25Profile } from "./personal.js";
 import { renderSkeleton } from "./render.js";
 import { applyUrlToFilters, initRouter, leaveTitle, setToolInUrl, titleFromUrl, titleShareUrl, toolFromUrl } from "./router.js";
+import { serviceNames } from "./services.js";
 import { openSettings } from "./settings.js";
 import { startSync, syncConfigured, syncNow } from "./sync.js";
 import { hasTmdbAccess } from "./tmdb.js";
@@ -134,6 +136,7 @@ renderWatchlist();
 
 // Each tool has a short name, so it can be opened from a link (?tool=gems).
 const TOOLS = [
+  ["newOnBtn", openNewOnServices, "new-on"],
   ["recommendBtn", loadRecommendations, "foryou"],
   ["newReleasesBtn", openNewReleaseChoices, "new"],
   ["hiddenGemsBtn", v26HiddenGems, "gems"],
@@ -194,6 +197,96 @@ document.querySelectorAll('input[name="textSize"]').forEach((r) => {
   r.addEventListener("change", () => applyTextSize(r.value));
 });
 
+// Theme: auto (follows the phone) / dark / light.
+document.querySelectorAll('input[name="theme"]').forEach((r) => {
+  r.checked = r.value === (document.documentElement.dataset.theme || "auto");
+  r.addEventListener("change", () => window.__applyTheme?.(r.value));
+});
+
+// Instant title suggestions from the IMDb data while typing (Greek or original title, accents ignored).
+const suggestBox = $("searchSuggest");
+let suggestions = [];
+function hideSuggestions() {
+  suggestBox.hidden = true;
+  $("searchInput").setAttribute("aria-expanded", "false");
+}
+$("searchInput").addEventListener("input", () => {
+  suggestions = suggestTitles($("searchInput").value);
+  if (!suggestions.length) return hideSuggestions();
+  suggestBox.innerHTML = suggestions
+    .map((x, i) => {
+      const svc = serviceNames(x).map((s) => s.name).join(" · ");
+      const orig = originalTitleOf(x) || (x._alt && fold(x._alt) !== fold(x._title) ? x._alt : ""); // e.g. "Parasite · 기생충"
+      const extra = orig ? ` <em>${escapeHtml(orig)}</em>` : "";
+      return `<li role="option" data-i="${i}"><strong>${escapeHtml(x._title)}</strong>${extra}<span>${String(x._date || "").slice(0, 4)} · IMDb ${x._imdb.rating.toFixed(1)}${svc ? " · " + svc : ""}</span></li>`;
+    })
+    .join("");
+  suggestBox.hidden = false;
+  $("searchInput").setAttribute("aria-expanded", "true");
+});
+// pointerdown fires before the input loses focus, so the tap is not lost.
+suggestBox.addEventListener("pointerdown", (e) => {
+  const li = e.target.closest("li[data-i]");
+  if (!li) return;
+  e.preventDefault();
+  hideSuggestions();
+  $("searchInput").blur();
+  openDetails(suggestions[Number(li.dataset.i)]);
+});
+$("searchInput").addEventListener("blur", () => setTimeout(hideSuggestions, 150));
+$("searchInput").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" || e.key === "Enter") hideSuggestions();
+});
+
+// Pull to refresh (home-screen web apps on iPhone have no browser reload gesture).
+(function () {
+  const ptr = $("ptr");
+  let startY = null,
+    pull = 0,
+    busy = false;
+  window.addEventListener(
+    "touchstart",
+    (e) => {
+      if (busy || window.scrollY > 0 || document.querySelector("dialog[open]")) return (startY = null);
+      startY = e.touches[0].clientY;
+    },
+    { passive: true },
+  );
+  window.addEventListener(
+    "touchmove",
+    (e) => {
+      if (startY === null) return;
+      pull = Math.max(0, Math.min(120, (e.touches[0].clientY - startY) * 0.5));
+      ptr.style.height = `${pull}px`;
+      ptr.classList.toggle("ready", pull > 70);
+      $("ptrText").textContent = pull > 70 ? "Άφησε για ανανέωση" : "Τράβηξε για ανανέωση";
+    },
+    { passive: true },
+  );
+  window.addEventListener("touchend", async () => {
+    if (startY === null) return;
+    startY = null;
+    if (pull <= 70) {
+      ptr.style.height = "0px";
+      return;
+    }
+    busy = true;
+    ptr.classList.add("loading");
+    $("ptrText").textContent = "Ανανέωση…";
+    try {
+      await reloadImdbData();
+      await loadDiscover();
+      checkWatchlistArrivals();
+      if (syncConfigured()) await syncNow();
+    } finally {
+      busy = false;
+      pull = 0;
+      ptr.classList.remove("loading", "ready");
+      ptr.style.height = "0px";
+    }
+  });
+})();
+
 // Start-up runs last, after every function and listener above is defined.
 async function start() {
   initRouter();
@@ -207,6 +300,7 @@ async function start() {
     $("notice").hidden = false;
     $("results").innerHTML = "";
   }
+  checkWatchlistArrivals();
   if (linkedTitle) openTitleByKey(linkedTitle).catch(() => {});
   const entry = TOOLS.find((x) => x[2] === linkedTool);
   if (entry) entry[1]();

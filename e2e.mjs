@@ -23,7 +23,7 @@ const types = ["movie", "tvSeries", "tvEpisode", "short", "tvMiniSeries", "movie
 for (let i = 1; i <= 3000; i++) {
   const id = "tt" + String(i).padStart(7, "0");
   ratings += `${id}\t${(5 + (i % 50) / 10).toFixed(1)}\t${i * 37}\n`;
-  basics += `${id}\t${types[i % 6]}\tTitle ${i}\tTitle ${i}\t${i % 97 === 0 ? 1 : 0}\t${1960 + (i % 64)}\t\\N\t${i % 5 === 0 ? "\\N" : 80 + (i % 60)}\tDrama\n`;
+  basics += `${id}\t${types[i % 6]}\t${i === 2994 ? "Parasite" : `Title ${i}`}\t${i === 2994 ? "기생충" : i % 4 === 0 ? `Originál ${i}` : `Title ${i}`}\t${i % 97 === 0 ? 1 : 0}\t${1960 + (i % 64)}\t\\N\t${i % 5 === 0 ? "\\N" : 80 + (i % 60)}\tDrama\n`;
 }
 // Two films with only 300 votes: 9996 is on Cinobo (allowed, floor 200), 9997 is not (excluded, floor 500).
 for (const id of ["tt0009996", "tt0009997"]) {
@@ -53,7 +53,8 @@ const dataSrv = http
       // Netflix: ids divisible by 3 · Cinobo: ids divisible by 7 (2 pages each, to exercise paging)
       const prov = u.searchParams.get("with_watch_providers");
       const div = prov.includes("555") ? 7 : 3;
-      const ids = [...Array.from({ length: 3000 }, (_, i) => i + 1), 9996, 9997].filter((n) => n % div === 0);
+      let ids = [...Array.from({ length: 3000 }, (_, i) => i + 1), 9996, 9997].filter((n) => n % div === 0);
+      if (round === 2 && div === 3) ids = [...ids.filter((n) => n % 9 !== 0), ...Array.from({ length: 3000 }, (_, i) => i + 1).filter((n) => n % 11 === 1 && n % 3 !== 0)];
       const page = +u.searchParams.get("page");
       return json({ page, total_pages: 2, results: ids.filter((_, i) => i % 2 === page - 1).map((id) => ({ id })) });
     }
@@ -70,13 +71,16 @@ const dataSrv = http
   })
   .listen(0);
 const dataPort = dataSrv.address().port;
-await new Promise((res, rej) => {
-  const p = spawn(process.execPath, [path.join(repo, "build-imdb-data.mjs"), path.join(root, "data")], {
-    env: { ...process.env, TMDB_TOKEN: "test", IMDB_BASE_URL: `http://localhost:${dataPort}`, TMDB_API_BASE: `http://localhost:${dataPort}/3` },
-    stdio: "inherit",
+// Two daily runs: the first records a baseline, the second sees Netflix gain and lose titles.
+let round = 1;
+for (round of [1, 2])
+  await new Promise((res, rej) => {
+    const p = spawn(process.execPath, [path.join(repo, "build-imdb-data.mjs"), path.join(root, "data")], {
+      env: { ...process.env, TMDB_TOKEN: "test", IMDB_BASE_URL: `http://localhost:${dataPort}`, TMDB_API_BASE: `http://localhost:${dataPort}/3` },
+      stdio: "inherit",
+    });
+    p.on("exit", (code) => (code === 0 ? res() : rej(new Error("build script failed"))));
   });
-  p.on("exit", (code) => (code === 0 ? res() : rej(new Error("build script failed"))));
-});
 dataSrv.close();
 
 // --- 2. Serve the app ---
@@ -103,7 +107,14 @@ function tmdb(u) {
   if (p.startsWith("/watch/providers/")) return { results: [{ provider_id: 8, provider_name: "Netflix", display_priorities: { CY: 1 } }, { provider_id: 337, provider_name: "Disney Plus", display_priorities: { CY: 2 } }] };
   if ((m = p.match(/^\/(movie|tv)\/(\d+)\/watch\/providers$/)))
     return { results: { CY: { flatrate: [{ provider_name: "Amazon Prime Video" }, ...(+m[2] % 7 === 0 ? [{ provider_name: "Cinobo" }] : []), ...(+m[2] % 3 === 0 ? [{ provider_name: "Netflix" }] : [])] } } };
-  if ((m = p.match(/^\/(movie|tv)\/(\d+)$/))) return { id: +m[2], title: "Λεπτομέρεια", overview: `Ελληνική περίληψη ${m[2]}`, runtime: 100, genres: [{ id: 18 }], videos: { results: [] } };
+  if ((m = p.match(/^\/(movie|tv)\/(\d+)$/)))
+    return {
+      id: +m[2], title: "Λεπτομέρεια", original_title: "Original " + m[2], overview: `Ελληνική περίληψη ${m[2]}`, runtime: 100, genres: [{ id: 18 }], videos: { results: [] },
+      credits: { cast: [{ id: 50, name: "Actor A" }, { id: 51, name: "Actor B" }], crew: [{ id: 60, name: "Dir B", job: "Director" }, { id: 61, name: "Grip", job: "Grip" }] },
+      recommendations: { results: [{ id: 2999, media_type: "movie", title: "Ταινία 2999", genre_ids: [18] }, { id: 777, media_type: "movie", title: "Obscure", genre_ids: [18] }] },
+      similar: { results: [{ id: 2999, media_type: "movie", title: "Ταινία 2999", genre_ids: [18] }] },
+    };
+  if ((m = p.match(/^\/person\/(\d+)\/combined_credits$/))) return { cast: [{ id: 2999, media_type: "movie", title: "Ταινία 2999", genre_ids: [18] }], crew: [] };
   return { results: [] };
 }
 const kv = { doc: null };
@@ -205,7 +216,9 @@ const chipsOk = await page.$$eval("#results .movie-card", (n) =>
   n.every((c) => {
     const id = +c.querySelector(".details-link").href.match(/\/(\d+)$/)?.[1];
     const chips = [...c.querySelectorAll(".service-chip")].map((x) => x.textContent);
-    return !id || ((id % 3 === 0) === chips.includes("Netflix") && (id % 7 === 0) === chips.includes("Cinobo"));
+    // Netflix catalogue after the test's second daily run: multiples of 3 except of 9, plus ids ≡1 (mod 11)
+    const onNetflix = (id % 3 === 0 && id % 9 !== 0) || (id % 11 === 1 && id % 3 !== 0);
+    return !id || (onNetflix === chips.includes("Netflix") && (id % 7 === 0) === chips.includes("Cinobo"));
   }),
 );
 ok("Netflix / Cinobo badges match the catalogue", chipsOk);
@@ -245,6 +258,75 @@ ok("deletion synced back to A", (await page.evaluate(() => JSON.parse(localStora
 // Accessibility smoke checks
 const a11y = await page.evaluate(() => ({ unlabeled: [...document.querySelectorAll("button")].filter((b) => !b.textContent.trim() && !b.getAttribute("aria-label")).length, live: document.getElementById("statusText").getAttribute("aria-live") }));
 ok("all buttons have a name", a11y.unlabeled === 0, JSON.stringify(a11y));
+// ===== v37 features =====
+// New on Netflix: day-2 additions are ids %11==1 (not %3); departures are ids %9==0
+await page.click("#newOnBtn"); await waitStatus(page, /Νέα · /);
+const newIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
+ok("New on Netflix & Cinobo: only titles that arrived", newIds.length > 0 && newIds.every((id) => id % 11 === 1 && id % 3 !== 0), `${newIds.length} titles`);
+ok("'New on Netflix' badge on cards", (await page.$$eval("#results .new-chip", (n) => n.map((x) => x.textContent))).every((t) => t.startsWith("Νέο στο Netflix")) && (await page.$$("#results .new-chip")).length > 0);
+await page.selectOption("#nsWhat", "gone"); await page.click("#nsGo"); await waitStatus(page, /Έφυγαν · /);
+const goneIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
+ok("Gone from Netflix", goneIds.length > 0 && goneIds.every((id) => id % 9 === 0), `${goneIds.length} titles`);
+// Watchlist alert: a saved title that is now on Netflix but was last seen nowhere
+await page.evaluate(() => localStorage.setItem("screenscore_watchlist", JSON.stringify([{ id: 2994, media_type: "movie", _title: "Αποθηκευμένη", genre_ids: [18], _watchStatus: "want", _seenBits: 0 }])));
+await page.goto("http://localhost:8770/"); await waitStatus(page, /δεδομένα IMDb/);
+const banner = await page.textContent("#arrivalBanner");
+ok("Watchlist alert: arrived on Netflix", (await page.isVisible("#arrivalBanner")) && /Αποθηκευμένη/.test(banner) && /Netflix/.test(banner), banner.replace(/\s+/g, " ").slice(0, 80));
+await page.click("#arrivalOk");
+ok("alert dismissed and remembered", !(await page.isVisible("#arrivalBanner")) && (await page.evaluate(() => JSON.parse(localStorage.getItem("screenscore_watchlist"))[0]._seenBits)) === 1);
+// Richer details
+await page.goto("http://localhost:8770/?title=movie-2994"); await page.waitForFunction(() => document.getElementById("detailsDialog").open);
+await page.waitForFunction(() => /Dir B/.test(document.getElementById("detailCredits").textContent), null, { timeout: 8000 }).catch(() => {});
+ok("details: director and cast", /Σκηνοθεσία.*Dir B/.test(await page.textContent("#detailCredits")) && /Actor A/.test(await page.textContent("#detailCredits")) && !/Grip/.test(await page.textContent("#detailCredits")));
+const sim = await page.$$eval("#detailSimilar .similar-item .similar-title", (n) => n.map((x) => x.textContent));
+ok("details: similar only within the rules (IMDb-ranked)", sim.length === 1 && sim[0] === "Ταινία 2999", JSON.stringify(sim));
+const openHref = await page.getAttribute("#detailOpen .svc-netflix", "href").catch(() => null);
+ok("details: open on Netflix", !!openHref && openHref.includes("netflix.com/search?q=Original%202994"), openHref);
+await page.click("#detailCredits .person-link"); await waitStatus(page, /Έργα: Dir B/);
+ok("tap on a name opens the filmography", (await page.textContent("#resultsTitle")) === "Έργα: Dir B");
+// Instant search suggestions
+await page.goto("http://localhost:8770/"); await waitStatus(page, /δεδομένα IMDb/);
+await page.fill("#searchInput", "ταινια 29"); await page.dispatchEvent("#searchInput", "input");
+const sugg = await page.$$eval("#searchSuggest li strong", (n) => n.map((x) => x.textContent));
+ok("search suggestions (accents ignored)", sugg.length > 0 && sugg.every((t) => t.startsWith("Ταινία 29")), JSON.stringify(sugg.slice(0, 3)));
+await page.dispatchEvent("#searchSuggest li[data-i='0']", "pointerdown");
+ok("tap on a suggestion opens the title", await page.$eval("#detailsDialog", (d) => d.open));
+await page.click("#closeDetails"); await page.fill("#searchInput", "");
+// Original titles under the Greek ones
+await page.waitForTimeout(500); // let the "back" navigation from closing the details finish first
+await page.goto("http://localhost:8770/"); await waitStatus(page, /δεδομένα IMDb/);
+const origs = await page.$$eval("#results .movie-card", (n) => n.slice(0, 5).map((c) => [c.querySelector(".movie-title").textContent, c.querySelector(".original-title")?.textContent || ""]));
+ok("original title under the Greek title", origs.every(([t, o]) => o && o.endsWith(t.split(" ")[1])), JSON.stringify(origs.slice(0, 2)));
+await page.fill("#searchInput", "title 2988"); await page.dispatchEvent("#searchInput", "input");
+const s2988 = await page.$$eval("#searchSuggest li", (n) => n.map((x) => x.textContent));
+ok("search by the English title, shows the original", s2988.length >= 1 && s2988[0].includes("Ταινία 2988") && s2988[0].includes("Originál 2988"), JSON.stringify(s2988[0]));
+await page.dispatchEvent("#searchSuggest li[data-i='0']", "pointerdown");
+ok("details show the original title", (await page.textContent("#detailOriginal")) === "Originál 2988");
+await page.click("#closeDetails"); await page.waitForTimeout(400);
+await page.fill("#searchInput", "parasite"); await page.dispatchEvent("#searchInput", "input");
+const kor = await page.$eval("#searchSuggest li em", (e) => e.textContent).catch(() => "");
+ok("Korean title: English first, then Korean", kor === "Parasite · 기생충", kor);
+await page.dispatchEvent("#searchSuggest li[data-i='0']", "pointerdown");
+ok("details: English · Korean", (await page.textContent("#detailOriginal")) === "Parasite · 기생충");
+await page.click("#closeDetails"); await page.fill("#searchInput", "");
+// Theme
+await page.click("#settingsBtn"); await page.click('input[name=theme][value=light]', { force: true });
+const bg = await page.evaluate(() => getComputedStyle(document.querySelector(".movie-card")).backgroundColor);
+ok("light theme", (await page.evaluate(() => document.documentElement.dataset.look)) === "light" && bg === "rgb(255, 255, 255)", bg);
+await page.click('input[name=theme][value=dark]', { force: true }); await page.keyboard.press("Escape");
+// Pull to refresh
+const before = await page.evaluate(() => performance.getEntriesByType("resource").filter((r) => r.name.includes("imdb-titles.json")).length);
+await page.evaluate(async () => {
+  window.scrollTo(0, 0);
+  const t = (y) => new Touch({ identifier: 1, target: document.body, clientX: 100, clientY: y });
+  window.dispatchEvent(new TouchEvent("touchstart", { touches: [t(100)] }));
+  window.dispatchEvent(new TouchEvent("touchmove", { touches: [t(400)] }));
+  window.dispatchEvent(new TouchEvent("touchend", { touches: [] }));
+});
+await page.waitForTimeout(1200);
+const after = await page.evaluate(() => performance.getEntriesByType("resource").filter((r) => r.name.includes("imdb-titles.json")).length);
+ok("pull to refresh reloads the IMDb data", after > before, `${before} → ${after}`);
+
 // Without the dataset the app falls back to live TMDB lists
 serveData = false;
 const ctxC = await browser.newContext();

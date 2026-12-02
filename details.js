@@ -1,6 +1,7 @@
 import { $, IMG_BASE, escapeHtml, genreNames, normalize, state } from "./core.js";
-import { datasetItem } from "./imdbData.js";
-import { PRIOR_VOTES, enrichImdb, fetchCanonicalImdbId, finalCombinedScore, primaryRating, reliabilityScore, smoothedRankingScore } from "./ratings.js";
+import { loadPersonWorks } from "./discovery.js";
+import { datasetItem, originalTitleOf } from "./imdbData.js";
+import { PRIOR_VOTES, enrichImdb, fetchCanonicalImdbId, finalCombinedScore, isEligible, primaryRating, reliabilityScore, smoothedRankingScore } from "./ratings.js";
 import { pushTitle } from "./router.js";
 import { SERVICES, serviceNames } from "./services.js";
 import { api, apiWithRetry, hasTmdbAccess } from "./tmdb.js";
@@ -19,11 +20,13 @@ export async function openTitleByKey(key) {
     x = normalize({ ...d, genre_ids: (d.genres || []).map((g) => g.id) }, key.media_type);
     enrichImdb([x]);
   }
+  enrichImdb([x]); // a saved copy may hold an old (or no) rating: use today's IMDb data
   openDetails(x, { fromRouter: true });
 }
 export function openDetails(x, { fromRouter = false } = {}) {
   const dialog = $("detailsDialog");
   currentDetail = x;
+  $("detailOriginal").textContent = originalTitleOf(x);
   if (!fromRouter) pushTitle(x);
   const kind = x.media_type === "movie" ? "Ταινία" : "Σειρά";
   $("detailTitle").textContent = x._title || "Λεπτομέρειες";
@@ -55,18 +58,87 @@ export function openDetails(x, { fromRouter = false } = {}) {
   $("detailRankingInfo").innerHTML =
     `<strong>Βαθμολογία IMDb:</strong> ${raw.toFixed(1)}/10<br><strong>Βαθμολογία κατάταξης:</strong> ${adjusted.toFixed(2)}/10<br><strong>Αξιοπιστία δείγματος:</strong> ${confidence}/100<br><span>Η κατάταξη «τραβά» τίτλους με λίγες ψήφους προς το 7,0/10 (prior ${PRIOR_VOTES.toLocaleString("el-GR")} ψήφων IMDb).</span>`;
   $("detailExtra").innerHTML = "";
+  $("detailCredits").innerHTML = "";
+  $("detailSimilar").innerHTML = "";
+  $("detailOpen").innerHTML = "";
+  renderOpenButtons(x);
   loadDetailExtras(x);
   loadStreamingProviders(x);
   if (!dialog.open) dialog.showModal();
 }
 
 // Runtime, trailer and an English overview when the Greek one is missing — one TMDB call (two if no Greek text).
+// Director / creators and the main cast; each name opens that person's filmography (with the app's rules).
+function renderCredits(x, d) {
+  const box = $("detailCredits");
+  const crew = d.credits?.crew || [];
+  const makers =
+    x.media_type === "tv" && d.created_by?.length ? d.created_by : crew.filter((c) => c.job === "Director").slice(0, 2);
+  const cast = (d.credits?.cast || []).slice(0, 6);
+  const btn = (p) => `<button type="button" class="person-link" data-person="${Number(p.id)}" data-name="${escapeHtml(p.name)}">${escapeHtml(p.name)}</button>`;
+  const rows = [];
+  if (makers.length) rows.push(`<p><span class="credit-label">${x.media_type === "tv" && d.created_by?.length ? "Δημιουργία" : "Σκηνοθεσία"}</span>${makers.map(btn).join(", ")}</p>`);
+  if (cast.length) rows.push(`<p><span class="credit-label">Πρωταγωνιστούν</span>${cast.map(btn).join(", ")}</p>`);
+  box.innerHTML = rows.join("");
+  box.querySelectorAll(".person-link").forEach(
+    (b) =>
+      (b.onclick = () => {
+        $("detailsDialog").close();
+        loadPersonWorks({ id: Number(b.dataset.person), name: b.dataset.name });
+        $("results").scrollIntoView({ behavior: "smooth" });
+      }),
+  );
+}
+// "Similar": TMDB recommendations + similar titles, kept only if they meet the rules, ranked by IMDb.
+function renderSimilar(x, d) {
+  const box = $("detailSimilar");
+  const seen = new Set([`${x.media_type}:${x.id}`]);
+  const pool = [...(d.recommendations?.results || []), ...(d.similar?.results || [])]
+    .map((r) => normalize(r, r.media_type || x.media_type))
+    .filter((r) => {
+      const k = `${r.media_type}:${r.id}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  enrichImdb(pool);
+  const list = pool
+    .filter(isEligible)
+    .sort((a, b) => smoothedRankingScore(b) - smoothedRankingScore(a))
+    .slice(0, 12);
+  if (!list.length) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = `<p class="credit-label">Παρόμοια (κατά IMDb)</p><div class="similar-row">${list
+    .map(
+      (s, i) => `<button type="button" class="similar-item" data-i="${i}">
+        ${s.poster_path ? `<img src="${IMG_BASE}${escapeHtml(s.poster_path)}" alt="" loading="lazy">` : '<span class="similar-noposter"></span>'}
+        <span class="similar-title">${escapeHtml(s._title)}</span>
+        <span class="similar-score">IMDb ${primaryRating(s).value.toFixed(1)}</span>
+        ${serviceNames(s).length ? `<span class="similar-svc">${serviceNames(s).map((n) => n.name).join(" · ")}</span>` : ""}
+      </button>`,
+    )
+    .join("")}</div>`;
+  box.querySelectorAll(".similar-item").forEach((b) => (b.onclick = () => openDetails(list[Number(b.dataset.i)])));
+}
+// Open the title on the service: Netflix by search (its title ids are not public), Cinobo via the JustWatch page.
+function renderOpenButtons(x) {
+  const box = $("detailOpen");
+  const names = serviceNames(x).map((s) => s.name);
+  const q = encodeURIComponent(x._originalTitle || x._alt || x._title);
+  const parts = [];
+  if (names.includes("Netflix")) parts.push(`<a class="service-open svc-netflix" href="https://www.netflix.com/search?q=${q}" target="_blank" rel="noopener noreferrer">Άνοιγμα στο Netflix ↗</a>`);
+  if (names.includes("Cinobo")) parts.push(`<a class="service-open svc-cinobo" href="https://www.themoviedb.org/${x.media_type}/${x.id}/watch?locale=CY" target="_blank" rel="noopener noreferrer">Άνοιγμα στο Cinobo ↗</a>`);
+  box.innerHTML = parts.join("");
+}
+
 export async function loadDetailExtras(x) {
   const box = $("detailExtra");
   try {
     const d = await apiWithRetry(`/${x.media_type}/${x.id}`, {
       language: "el-GR",
-      append_to_response: "videos",
+      append_to_response: "videos,credits,recommendations,similar",
       include_video_language: "el,en,null",
     });
     const runtime = x.media_type === "movie" ? Number(d.runtime) || 0 : Number((d.episode_run_time || [])[0]) || Number(d.last_episode_to_air?.runtime) || 0;
@@ -78,6 +150,12 @@ export async function loadDetailExtras(x) {
     if (x.media_type === "tv" && d.number_of_seasons) parts.push(`<span class="streaming-chip">${d.number_of_seasons} σεζόν · ${d.number_of_episodes || "?"} επεισόδια</span>`);
     if (trailer) parts.push(`<a class="secondary-button" href="https://www.youtube.com/watch?v=${trailer.key}" target="_blank" rel="noopener noreferrer">▶ Trailer</a>`);
     box.innerHTML = parts.join(" ");
+    if (currentDetail === x) {
+      x._originalTitle = d.original_title || d.original_name || "";
+      renderCredits(x, d);
+      renderSimilar(x, d);
+      renderOpenButtons(x);
+    }
     if (!x.overview && !d.overview) {
       const en = await apiWithRetry(`/${x.media_type}/${x.id}`, { language: "en-US" });
       if (en.overview && $("detailTitle").textContent === (x._title || "Λεπτομέρειες")) {

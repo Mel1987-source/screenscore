@@ -1,3 +1,5 @@
+import { checkWatchlistArrivals } from "./alerts.js";
+
 // Watchlist + profile sync between devices through your own Cloudflare Worker (KV storage).
 // Merge rule per title: the most recent change wins; deletions are kept as "tombstones" for 90 days.
 import { saveJson, state } from "./core.js";
@@ -62,6 +64,7 @@ export async function syncNow() {
     saveJson("screenscore_profile", state.profile);
     persistWatchlist({ silent: true });
     renderWatchlist();
+    checkWatchlistArrivals();
     await request("PUT", { ...merged, updated: Date.now() });
     setSyncStatus(`Συγχρονίστηκε ${new Date().toLocaleTimeString("el-GR", { hour: "2-digit", minute: "2-digit" })} · ${state.watchlist.length} τίτλοι`);
   } catch (e) {

@@ -1,5 +1,6 @@
 import { $, IMG_BASE, escapeHtml, genreNames, state } from "./core.js";
 import { openDetails } from "./details.js";
+import { originalTitleOf, recentArrivals } from "./imdbData.js";
 import { primaryRating, reliabilityScore, smoothedRankingScore } from "./ratings.js";
 import { serviceChipsHtml } from "./services.js";
 import { apiWithRetry, hasTmdbAccess } from "./tmdb.js";
@@ -19,6 +20,8 @@ export function renderCard(x, container, compact = false, rank = null) {
   node.querySelector(".rank-number").textContent = rank ? String(rank) : "";
   node.querySelector(".rank-number").hidden = !rank;
   node.querySelector(".movie-title").textContent = x._title || "Χωρίς τίτλο";
+  const orig = originalTitleOf(x);
+  if (orig) node.querySelector(".movie-title-row").insertAdjacentHTML("afterend", `<p class="original-title" lang="${escapeHtml(x.original_language || "")}">${escapeHtml(orig)}</p>`);
   node.querySelector(".genres").textContent = genreNames(x, x.media_type).join(" · ") || "Είδος μη διαθέσιμο";
   const pr = primaryRating(x);
   node.querySelector(".votes").textContent = pr.votes ? `${pr.votes.toLocaleString("el-GR")} ψήφοι ${pr.source}` : "";
@@ -29,7 +32,10 @@ export function renderCard(x, container, compact = false, rank = null) {
   const confidence = node.querySelector(".confidence-line");
   confidence.textContent = pr.votes ? `Αξιοπιστία δείγματος: ${reliabilityScore(x)}/100` : "";
   confidence.title = "Ενδεικτικός δείκτης βασισμένος στον αριθμό ψήφων της πηγής, όχι πιθανότητα ή βαθμολογία ταινίας.";
-  const chips = serviceChipsHtml(x);
+  const arrived = recentArrivals(x, 14);
+  const chips =
+    serviceChipsHtml(x) +
+    arrived.map((a) => `<span class="service-chip new-chip">Νέο στο ${a.name}${a.days ? ` · ${a.days} ημ.` : " · σήμερα"}</span>`).join("");
   if (chips) node.querySelector(".genres").insertAdjacentHTML("afterend", `<div class="service-chips" aria-label="Διαθέσιμο σε">${chips}</div>`);
   const overview = node.querySelector(".overview");
   if (x.overview) overview.textContent = x.overview;

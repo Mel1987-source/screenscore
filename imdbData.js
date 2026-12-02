@@ -7,13 +7,19 @@ import { dateStr, DAY_MS, genreForType, includeAnimation, normalize } from "./co
 let data = null; // { generated, items: [], byTmdb: Map }
 let loading = null;
 
-export function loadImdbData() {
+// Pull-to-refresh: forget the loaded file and fetch it again.
+export function reloadImdbData() {
+  loading = null;
+  return loadImdbData(true);
+}
+export function loadImdbData(force = false) {
   if (!loading)
-    loading = fetch("data/imdb-titles.json", { cache: "no-cache" })
+    loading = fetch(force ? `data/imdb-titles.json?t=${Date.now()}` : "data/imdb-titles.json", { cache: "no-cache" })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!json || json.v !== 1 || !Array.isArray(json.rows)) return null;
         const items = json.rows.map(rowToItem);
+        searchIndex = null;
         data = {
           generated: json.generated,
           items,
@@ -45,7 +51,7 @@ export function imdbDataDate() {
 }
 
 function rowToItem(r) {
-  const [imdb, tmdb, type, title, date, rating10, votes, runtime, genreIds, lang, poster, backdrop, where, tags] = r;
+  const [imdb, tmdb, type, title, date, rating10, votes, runtime, genreIds, lang, poster, backdrop, where, tags, avail, original, en] = r;
   const media_type = type === 1 ? "tv" : "movie";
   const base = {
     id: tmdb,
@@ -65,6 +71,10 @@ function rowToItem(r) {
   x._fromDataset = true;
   x._where = where || 0; // 1 = Netflix, 2 = Cinobo (Cyprus)
   x._tags = tags || 0; // 1 = plot twist (TMDB keywords)
+  // [added on Netflix, added on Cinobo, gone from Netflix, gone from Cinobo] as day numbers (last 30 days only)
+  x._avail = Array.isArray(avail) ? avail : null;
+  x._orig = original || ""; // original-language title (empty when it equals the Greek title)
+  x._alt = en || ""; // international (usually English) title, for search only
   x._imdb = { rating: rating10 / 10, votes, imdbID: `tt${String(imdb).padStart(7, "0")}` };
   return x;
 }
@@ -122,8 +132,78 @@ export function queryImdbData(f = {}) {
     if (votes < Math.max(minVotesFor(x), f.minVotes || 0)) return false;
     if (f.maxVotes && votes > f.maxVotes) return false;
     if (f.where && !(x._where & f.where)) return false;
+    if (f.addedWithin && !(addedDays(x, f.service || 3) <= f.addedWithin)) return false;
+    if (f.goneWithin && !(goneDays(x, f.service || 3) <= f.goneWithin)) return false;
     if (f.maxRuntime && !(x._runtime > 0 && x._runtime <= f.maxRuntime)) return false;
     if (f.minRuntime && !(x._runtime >= f.minRuntime)) return false;
     return true;
   });
+}
+
+// ===== Netflix / Cinobo arrivals and departures =====
+export function dayNumber(date = Date.now()) {
+  return Math.floor(date / 86400000);
+}
+// Days since the title arrived on the given services (bitmask 1 Netflix, 2 Cinobo); Infinity when it did not recently.
+export function addedDays(x, mask = 3) {
+  const a = x._avail || datasetItem(x)?._avail;
+  if (!a) return Infinity;
+  const days = [mask & 1 && a[0] ? dayNumber() - a[0] : Infinity, mask & 2 && a[1] ? dayNumber() - a[1] : Infinity];
+  return Math.min(...days);
+}
+export function goneDays(x, mask = 3) {
+  const a = x._avail || datasetItem(x)?._avail;
+  if (!a) return Infinity;
+  const days = [mask & 1 && a[2] ? dayNumber() - a[2] : Infinity, mask & 2 && a[3] ? dayNumber() - a[3] : Infinity];
+  return Math.min(...days);
+}
+// Which services a title arrived on recently: [{name, days}]
+export function recentArrivals(x, within = 14) {
+  const a = x._avail || datasetItem(x)?._avail;
+  if (!a) return [];
+  return [
+    [a[0], "Netflix"],
+    [a[1], "Cinobo"],
+  ]
+    .filter(([d]) => d && dayNumber() - d <= within)
+    .map(([d, name]) => ({ name, days: dayNumber() - d }));
+}
+
+// ===== Instant search suggestions (Greek and original titles, accents ignored) =====
+export function fold(s) {
+  return String(s || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+let searchIndex = null;
+export function suggestTitles(query, limit = 8) {
+  if (!data) return [];
+  const q = fold(query).trim();
+  if (q.length < 2) return [];
+  if (!searchIndex) searchIndex = data.items.map((x) => [[fold(x._title), fold(x._orig), fold(x._alt)].filter(Boolean), x]);
+  const starts = [],
+    contains = [];
+  for (const [names, x] of searchIndex) {
+    if (names.some((n) => n.startsWith(q))) starts.push(x);
+    else if (names.some((n) => n.includes(q))) contains.push(x);
+  }
+  // Rows are stored most-voted first, so each group is already ordered by popularity.
+  return [...starts, ...contains].slice(0, limit);
+}
+
+// True when a title uses a script most readers here cannot read (Korean, Japanese, Chinese, Cyrillic, Arabic…).
+// Latin and Greek titles are readable as they are.
+export function isForeignScript(s) {
+  return [...String(s || "")].some((ch) => /\p{L}/u.test(ch) && !/\p{Script=Latin}|\p{Script=Greek}/u.test(ch));
+}
+// The line shown under the Greek title, or "" when the original is the same as the Greek title.
+// Non-Latin originals come with the English title first: "Parasite · 기생충".
+export function originalTitleOf(x) {
+  const d = x._fromDataset ? x : datasetItem(x);
+  const o = x._orig || d?._orig || x.original_title || x.original_name || "";
+  if (!o || fold(o) === fold(x._title)) return "";
+  const en = x._alt || d?._alt || "";
+  if (isForeignScript(o) && en && !isForeignScript(en) && fold(en) !== fold(x._title)) return `${en} · ${o}`;
+  return o;
 }

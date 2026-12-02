@@ -90,7 +90,7 @@ async function readBasics(ratings) {
   for await (const c of tsvRows("title.basics.tsv.gz")) {
     const rt = ratings.get(c[0]);
     if (!rt || !(c[1] in TYPES) || c[4] === "1") continue;
-    titles.push({ imdb: c[0], type: TYPES[c[1]], name: c[2], year: c[5] === "\\N" ? "" : c[5], runtime: c[7] === "\\N" ? 0 : Number(c[7]) || 0, rating: rt[0], votes: rt[1] });
+    titles.push({ imdb: c[0], type: TYPES[c[1]], name: c[2], original: c[3] && c[3] !== "\\N" ? c[3] : c[2], year: c[5] === "\\N" ? "" : c[5], runtime: c[7] === "\\N" ? 0 : Number(c[7]) || 0, rating: rt[0], votes: rt[1] });
   }
   return titles;
 }
@@ -220,7 +220,8 @@ async function keywordTags() {
 }
 
 async function streamingAvailability() {
-  const where = { movie: new Map(), tv: new Map() };
+  // where.ok: services whose whole catalogue was fetched; only those may change the "new / gone" history.
+  const where = { movie: new Map(), tv: new Map(), ok: new Set() };
   try {
     const lists = await Promise.all(["movie", "tv"].map((t) => tmdbGet(`/watch/providers/${t}?watch_region=${REGION}`)));
     const all = lists.flatMap((l) => l.results || []);
@@ -230,10 +231,16 @@ async function streamingAvailability() {
         console.log(`  ${svc.name}: not listed for ${REGION}`);
         continue;
       }
-      for (const type of ["movie", "tv"]) {
-        const set = await catalogue(type, ids);
-        set.forEach((id) => where[type].set(id, (where[type].get(id) || 0) | svc.bit));
-        console.log(`  ${svc.name} ${type}: ${set.size} titles (provider ids ${ids.join(",")})`);
+      try {
+        const sets = {};
+        for (const type of ["movie", "tv"]) sets[type] = await catalogue(type, ids);
+        for (const type of ["movie", "tv"]) {
+          sets[type].forEach((id) => where[type].set(id, (where[type].get(id) || 0) | svc.bit));
+          console.log(`  ${svc.name} ${type}: ${sets[type].size} titles (provider ids ${ids.join(",")})`);
+        }
+        if (sets.movie.size + sets.tv.size > 0) where.ok.add(svc.bit);
+      } catch (e) {
+        console.log(`  ${svc.name} skipped: ${e.message}`);
       }
     }
   } catch (e) {
@@ -241,6 +248,60 @@ async function streamingAvailability() {
     console.log(`Streaming availability skipped: ${e.message}`);
   }
   return where;
+}
+
+// ===== "New on / gone from" Netflix & Cinobo: day-by-day history kept in tmdb-map.json under "_avail" =====
+// Record per title: [addedNetflix, addedCinobo, goneNetflix, goneCinobo, presentBits]; days since 1970-01-01.
+// The first run per service only records a baseline, so the whole catalogue is not reported as "new".
+function updateAvailabilityHistory(where, map) {
+  const hist = (map._avail = map._avail || {});
+  const init = (map._availInit = map._availInit || {});
+  for (const svc of SERVICES) {
+    if (!where.ok.has(svc.bit)) continue; // incomplete fetch today: keep yesterday's picture
+    const i = svc.bit === 1 ? 0 : 1;
+    const baseline = !init[svc.bit];
+    let added = 0,
+      gone = 0;
+    for (const type of ["movie", "tv"])
+      for (const [id, bits] of where[type]) {
+        if (!(bits & svc.bit)) continue;
+        const k = `${type}:${id}`;
+        const rec = (hist[k] = hist[k] || [0, 0, 0, 0, 0]);
+        if (!(rec[4] & svc.bit)) {
+          rec[i] = baseline ? 0 : today;
+          rec[2 + i] = 0;
+          rec[4] |= svc.bit;
+          if (!baseline) added++;
+        }
+      }
+    for (const [k, rec] of Object.entries(hist)) {
+      const [type, id] = k.split(":");
+      if (rec[4] & svc.bit && !((where[type].get(Number(id)) || 0) & svc.bit)) {
+        rec[4] &= ~svc.bit;
+        rec[2 + i] = today;
+        gone++;
+      }
+    }
+    init[svc.bit] = init[svc.bit] || today;
+    console.log(`  ${svc.name}: ${baseline ? "baseline recorded" : `${added} new, ${gone} gone`}`);
+  }
+  for (const [k, rec] of Object.entries(hist)) if (!rec[4] && today - Math.max(rec[2], rec[3]) > 60) delete hist[k];
+  return hist;
+}
+// Only recent events go into the app file (keeps it small).
+function recentAvailability(hist, type, id) {
+  const rec = hist[`${type}:${id}`];
+  if (!rec) return 0;
+  const recent = (d) => (d && today - d <= 30 ? d : 0);
+  const out = [recent(rec[0]), recent(rec[1]), recent(rec[2]), recent(rec[3])];
+  return out.some(Boolean) ? out : 0;
+}
+
+// IMDb's original-language title (shown under the Greek one) and, when different, its international (usually
+// English) title (for search). Each is kept only when it differs from the Greek TMDB title, to keep the file small.
+function sameTitle(a, b) {
+  const n = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return n(a) === n(b);
 }
 
 async function main() {
@@ -259,6 +320,8 @@ async function main() {
   const titles = await readBasics(ratings);
   console.log(`  ${titles.length} films/series after type filter`);
   await mapAll(titles, map);
+  console.log("New / gone on Netflix & Cinobo…");
+  const hist = updateAvailabilityHistory(where, map);
   fs.writeFileSync(mapFile, JSON.stringify(map));
 
   const rows = [];
@@ -266,7 +329,7 @@ async function main() {
     const rec = map[t.imdb];
     if (!rec || rec[0] === 0) continue;
     const [tmdbId, type, name, date, poster, genreIds, lang, backdrop] = rec;
-    rows.push([Number(t.imdb.slice(2)), tmdbId, type, name || t.name, date || (t.year ? `${t.year}-01-01` : ""), Math.round(t.rating * 10), t.votes, t.runtime, genreIds, lang, poster, t.votes >= BACKDROP_MIN_VOTES ? backdrop : "", where[type ? "tv" : "movie"].get(tmdbId) || 0, tags[type ? "tv" : "movie"].get(tmdbId) || 0]);
+    rows.push([Number(t.imdb.slice(2)), tmdbId, type, name || t.name, date || (t.year ? `${t.year}-01-01` : ""), Math.round(t.rating * 10), t.votes, t.runtime, genreIds, lang, poster, t.votes >= BACKDROP_MIN_VOTES ? backdrop : "", where[type ? "tv" : "movie"].get(tmdbId) || 0, tags[type ? "tv" : "movie"].get(tmdbId) || 0, recentAvailability(hist, type ? "tv" : "movie", tmdbId), sameTitle(t.original, name) ? "" : t.original, sameTitle(t.name, t.original) || sameTitle(t.name, name) ? "" : t.name]);
   }
   rows.sort((a, b) => b[6] - a[6]);
   const out = {
@@ -275,7 +338,8 @@ async function main() {
     minVotes: MIN_VOTES,
     cinoboMinVotes: CINOBO_MIN_VOTES,
     minRating: MIN_RATING,
-    fields: ["imdb", "tmdb", "type", "title", "date", "rating10", "votes", "runtime", "genres", "lang", "poster", "backdrop", "where", "tags"],
+    fields: ["imdb", "tmdb", "type", "title", "date", "rating10", "votes", "runtime", "genres", "lang", "poster", "backdrop", "where", "tags", "avail", "original", "en"],
+    today,
     tags: Object.fromEntries(TAGS.map((t) => [t.bit, t.name])),
     services: Object.fromEntries(SERVICES.map((s) => [s.bit, s.name])),
     rows,

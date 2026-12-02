@@ -2,8 +2,9 @@ import { NON_FICTION_TV, genreSelectHtml, isInWatchlist, rankAndShow, requireImd
 import { $, dateStr, escapeHtml, genreNames, includeAnimation, normalize, periodRange, setStatus, state } from "./core.js";
 import { openDetails } from "./details.js";
 import { beginLoad, discoverParams } from "./discover.js";
-import { TWIST, hasImdbData, hasTwistTags, queryImdbData } from "./imdbData.js";
-import { finalCombinedScore, primaryRating } from "./ratings.js";
+import { TWIST, addedDays, goneDays, hasImdbData, hasTwistTags, imdbDataDate, queryImdbData } from "./imdbData.js";
+import { finalCombinedScore, finalSort, primaryRating, smoothedRankingScore } from "./ratings.js";
+import { renderResults } from "./render.js";
 import { apiWithRetry, fetchPages, mapLimit } from "./tmdb.js";
 
 // --- Recommendations from favourites / high personal ratings ---
@@ -329,4 +330,34 @@ export function v24Franchise() {
       $("franchiseOut").textContent = e.message;
     }
   };
+}
+
+// --- New on / gone from Netflix & Cinobo (from the daily availability history) ---
+export function openNewOnServices() {
+  if (!requireImdbData()) return;
+  showTool(`<h3>Νέα στο Netflix & Cinobo</h3>
+    <p>Τι προστέθηκε (ή έφυγε) πρόσφατα στην Κύπρο, μόνο με βαθμολογία IMDb 6,0+.</p>
+    <label for="nsWhat">Εμφάνιση</label><select id="nsWhat"><option value="added">Προστέθηκαν</option><option value="gone">Έφυγαν</option></select>
+    <label for="nsService">Πλατφόρμα</label><select id="nsService"><option value="3">Netflix & Cinobo</option><option value="1">Netflix</option><option value="2">Cinobo</option></select>
+    <label for="nsDays">Περίοδος</label><select id="nsDays"><option value="7">Τελευταίες 7 ημέρες</option><option value="14">14 ημέρες</option><option value="30">30 ημέρες</option></select>
+    ${typeSelectHtml("nsType")}
+    <div class="tool-actions"><button class="primary-button" id="nsGo">Εμφάνιση</button></div>
+    <p class="inline-note">Η εφαρμογή συγκρίνει κάθε μέρα τους καταλόγους (JustWatch μέσω TMDB) με τους χθεσινούς. Την πρώτη μέρα καταγράφεται μόνο η αρχική εικόνα, οπότε τα «νέα» εμφανίζονται από την επόμενη ενημέρωση.</p>`);
+  $("nsGo").onclick = () => {
+    const what = $("nsWhat").value,
+      service = Number($("nsService").value),
+      days = Number($("nsDays").value);
+    const f = { type: $("nsType").value, service };
+    f[what === "added" ? "addedWithin" : "goneWithin"] = days;
+    if (what === "added") f.where = service; // still available there
+    const when = (x) => (what === "added" ? addedDays(x, service) : goneDays(x, service));
+    const items = queryImdbData(f).sort((a, b) => when(a) - when(b) || smoothedRankingScore(b) - smoothedRankingScore(a));
+    const label = `${what === "added" ? "Νέα" : "Έφυγαν"} · ${$("nsService").selectedOptions[0].textContent} · ${days} ημέρες`;
+    $("resultsTitle").textContent = label;
+    finalSort(items, "none");
+    state.items = items.slice(0, 100);
+    renderResults(what === "added" ? "Δεν προστέθηκε κάτι με IMDb 6,0+ σε αυτή την περίοδο (ή η καταγραφή μόλις ξεκίνησε)." : "Δεν έφυγε κάτι με IMDb 6,0+ σε αυτή την περίοδο.");
+    setStatus(`${label} · ${state.items.length} τίτλοι · δεδομένα IMDb ${imdbDataDate()}`);
+  };
+  $("nsGo").click();
 }
