@@ -45,6 +45,21 @@ export function renderCard(x, container, compact = false, rank = null) {
     overview.classList.add("overview-loading");
     observeOverview(overview, x);
   } else overview.textContent = "Δεν υπάρχει ελληνική περιγραφή — άνοιξε τις λεπτομέρειες.";
+  // Tapping the poster or the title opens the title's page (details).
+  const openTargets = [node.querySelector(".poster-wrap"), node.querySelector(".movie-title")];
+  for (const t of openTargets) {
+    t.classList.add("opens-details");
+    t.setAttribute("role", "button");
+    t.tabIndex = 0;
+    t.setAttribute("aria-label", `Λεπτομέρειες: ${x._title || "τίτλος"}`);
+    t.addEventListener("click", () => openDetails(x));
+    t.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openDetails(x);
+      }
+    });
+  }
   const detailLink = node.querySelector(".details-link");
   detailLink.href = `https://www.themoviedb.org/${x.media_type}/${x.id}`;
   detailLink.removeAttribute("target");

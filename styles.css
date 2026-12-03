@@ -172,3 +172,13 @@ html[data-look="light"] label{color:#3b4658}
 .detail-original{margin:4px 0 0;font-size:13px}
 .detail-original:empty{display:none}
 html[data-look="light"] .original-title{color:#5d6b80}
+
+/* v40: tap poster/title → details; detail Watchlist button; full-size poster viewer */
+.opens-details{cursor:pointer;-webkit-tap-highlight-color:transparent}.movie-title.opens-details:active,.poster-wrap.opens-details:active{opacity:.75}.opens-details:focus-visible{outline:2px solid var(--accent2);outline-offset:3px;border-radius:8px}
+.detail-watch{margin-top:10px;width:100%;padding:10px 12px;font-size:13px;font-weight:700;border-radius:10px}
+.poster-zoom-btn{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;border-radius:12px}.poster-zoom-btn:disabled{cursor:default}
+.poster-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;background:#000;display:none;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}.poster-dialog[open]{display:flex}.poster-dialog::backdrop{background:#000}
+.poster-full{width:100vw;height:100dvh;object-fit:contain;touch-action:pinch-zoom}
+.poster-close{position:fixed;top:calc(12px + env(safe-area-inset-top));right:14px;z-index:2;width:42px;height:42px;border-radius:50%;border:1px solid #ffffff44;background:#000000aa;color:#fff;font-size:20px}
+.poster-note{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#c9d3e2;font-size:12px;margin:0}
+html[data-look="light"] .poster-dialog{background:#000}

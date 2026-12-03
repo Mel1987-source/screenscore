@@ -2,6 +2,7 @@ export const API_BASE = "https://api.themoviedb.org/3";
 
 //api.themoviedb.org/3";
 export const IMG_BASE = "https://image.tmdb.org/t/p/w500";
+export const IMG_FULL = "https://image.tmdb.org/t/p/original";
 
 //image.tmdb.org/t/p/w500";
 export const $ = (id) => document.getElementById(id);

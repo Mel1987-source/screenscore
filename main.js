@@ -1,7 +1,7 @@
 import { checkWatchlistArrivals } from "./alerts.js";
 import { openCompare, showAnalytics, v25ScoreEngine } from "./analysis.js";
 import { $, escapeHtml, genreOptions, setStatus, state } from "./core.js";
-import { currentDetailItem, openDetails, openTitleByKey } from "./details.js";
+import { currentDetailItem, openDetails, openPosterViewer, openTitleByKey, toggleDetailWatch, updateDetailWatchButton } from "./details.js";
 import { loadDiscover } from "./discover.js";
 import { loadRecommendations, openNewOnServices, openNewReleaseChoices, openPeopleSearch, pickTonight, v24Awards, v24Franchise, v24Mood, v24Runtime, v26HiddenGems } from "./discovery.js";
 import { fold, hasImdbData, loadImdbData, originalTitleOf, reloadImdbData, suggestTitles } from "./imdbData.js";
@@ -13,11 +13,23 @@ import { serviceNames } from "./services.js";
 import { openSettings } from "./settings.js";
 import { startSync, syncConfigured, syncNow } from "./sync.js";
 import { hasTmdbAccess } from "./tmdb.js";
-import { populateWatchGenres, renderWatchlist } from "./watchlist.js";
+import { onWatchlistChange, populateWatchGenres, renderWatchlist } from "./watchlist.js";
 
 // Details dialog ↔ URL: closing (button, Esc or back) keeps the address bar and history in step.
 let closingFromPopstate = false;
 $("closeDetails").addEventListener("click", () => $("detailsDialog").close());
+$("detailWatchBtn").addEventListener("click", toggleDetailWatch);
+$("detailPosterBtn").addEventListener("click", openPosterViewer);
+$("closePoster").addEventListener("click", () => $("posterDialog").close());
+// Tap anywhere on the full-size poster view to close it.
+$("posterDialog").addEventListener("click", (e) => {
+  if (e.target.id !== "posterFull") $("posterDialog").close();
+});
+$("posterFull").addEventListener("click", () => $("posterDialog").close());
+$("detailsDialog").addEventListener("close", () => {
+  if ($("posterDialog").open) $("posterDialog").close();
+});
+onWatchlistChange(updateDetailWatchButton);
 $("detailsDialog").addEventListener("close", () => leaveTitle(closingFromPopstate));
 window.addEventListener("popstate", () => {
   const t = titleFromUrl();

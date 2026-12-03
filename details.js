@@ -1,11 +1,11 @@
-import { $, IMG_BASE, escapeHtml, genreNames, normalize, state } from "./core.js";
+import { $, IMG_BASE, IMG_FULL, escapeHtml, genreNames, normalize, state } from "./core.js";
 import { loadPersonWorks } from "./discovery.js";
 import { datasetItem, originalTitleOf } from "./imdbData.js";
 import { PRIOR_VOTES, enrichImdb, fetchCanonicalImdbId, finalCombinedScore, isEligible, primaryRating, reliabilityScore, smoothedRankingScore } from "./ratings.js";
 import { pushTitle } from "./router.js";
 import { SERVICES, serviceNames } from "./services.js";
 import { api, apiWithRetry, hasTmdbAccess } from "./tmdb.js";
-import { persistWatchlist } from "./watchlist.js";
+import { persistWatchlist, toggleWatch } from "./watchlist.js";
 
 let currentDetail = null;
 export function currentDetailItem() {
@@ -34,6 +34,10 @@ export function openDetails(x, { fromRouter = false } = {}) {
   poster.src = x.poster_path ? IMG_BASE + x.poster_path : "";
   poster.style.display = x.poster_path ? "block" : "none";
   poster.alt = x._title || "Αφίσα";
+  const posterBtn = $("detailPosterBtn");
+  posterBtn.disabled = !x.poster_path;
+  posterBtn.style.display = x.poster_path ? "block" : "none";
+  updateDetailWatchButton();
   $("detailGenres").textContent = genreNames(x, x.media_type).join(" · ") || "Είδος μη διαθέσιμο";
   const dp = primaryRating(x);
   $("detailRatings").innerHTML = dp.value
@@ -65,6 +69,47 @@ export function openDetails(x, { fromRouter = false } = {}) {
   loadDetailExtras(x);
   loadStreamingProviders(x);
   if (!dialog.open) dialog.showModal();
+}
+
+function isSaved(x) {
+  return !!x && state.watchlist.some((y) => y.id === x.id && y.media_type === x.media_type);
+}
+export function updateDetailWatchButton() {
+  const btn = document.getElementById("detailWatchBtn");
+  if (!btn || !currentDetail) return;
+  const saved = isSaved(currentDetail);
+  btn.classList.toggle("saved", saved);
+  btn.textContent = saved ? "♥ Στη Watchlist" : "♡ Watchlist";
+  btn.setAttribute("aria-pressed", String(saved));
+}
+export function toggleDetailWatch() {
+  if (!currentDetail) return;
+  toggleWatch(currentDetail);
+  updateDetailWatchButton();
+}
+// Full-size poster: shows the w500 copy at once, then swaps in the original-size file when it has loaded.
+export function openPosterViewer() {
+  const x = currentDetail;
+  if (!x?.poster_path) return;
+  const dlg = $("posterDialog"),
+    img = $("posterFull"),
+    note = $("posterNote");
+  img.alt = x._title || "Αφίσα";
+  img.src = IMG_BASE + x.poster_path;
+  note.textContent = "Φόρτωση πλήρους μεγέθους…";
+  note.hidden = false;
+  const full = new Image();
+  full.onload = () => {
+    if (currentDetail === x && dlg.open) {
+      img.src = full.src;
+      note.hidden = true;
+    }
+  };
+  full.onerror = () => {
+    note.textContent = "Δεν υπάρχει μεγαλύτερη έκδοση — εμφανίζεται η διαθέσιμη.";
+  };
+  full.src = IMG_FULL + x.poster_path;
+  if (!dlg.open) dlg.showModal();
 }
 
 // Runtime, trailer and an English overview when the Greek one is missing — one TMDB call (two if no Greek text).

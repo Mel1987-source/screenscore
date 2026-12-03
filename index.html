@@ -222,8 +222,8 @@
     <div class="dialog-card details-card">
       <div class="dialog-head"><div><p class="eyebrow">SCREENSCORE DETAILS</p><h2 id="detailTitle">Λεπτομέρειες</h2><p id="detailOriginal" class="original-title detail-original"></p></div><button type="button" class="icon-button" id="closeDetails" aria-label="Κλείσιμο λεπτομερειών"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
       <div class="detail-layout">
-        <div class="detail-poster-wrap"><img id="detailPoster" class="detail-poster" alt="Αφίσα"></div>
-        <div class="detail-info"><p id="detailMeta" class="detail-meta"></p><p id="detailGenres" class="genres"></p><div id="detailRatings" class="detail-ratings"></div></div>
+        <div class="detail-poster-wrap"><button type="button" id="detailPosterBtn" class="poster-zoom-btn" aria-label="Προβολή αφίσας σε πλήρες μέγεθος"><img id="detailPoster" class="detail-poster" alt="Αφίσα"></button></div>
+        <div class="detail-info"><p id="detailMeta" class="detail-meta"></p><p id="detailGenres" class="genres"></p><div id="detailRatings" class="detail-ratings"></div><button type="button" id="detailWatchBtn" class="save-button detail-watch">♡ Watchlist</button></div>
       </div>
       <p id="detailOverview" class="detail-overview"></p>
       <div class="detail-source-buttons"><a id="detailTmdbBtn" class="primary-button source-button" target="_blank" rel="noopener noreferrer">Άνοιγμα στο TMDB ↗</a><a id="detailImdbBtn" class="secondary-button source-button" target="_blank" rel="noopener noreferrer">Άνοιγμα στο IMDb ↗</a></div>
@@ -236,6 +236,12 @@
       <div id="detailStreaming" class="ranking-explanation"><strong>Netflix / Cinobo στην Κύπρο</strong><br>Φόρτωση διαθέσιμων υπηρεσιών…</div>
       <p class="help">Η βαθμολογία είναι μόνο του IMDb (επίσημα ημερήσια αρχεία). Περιλήψεις, posters, trailer και streaming προέρχονται από το TMDB.</p>
     </div>
+  </dialog>
+
+  <dialog id="posterDialog" class="poster-dialog" aria-label="Αφίσα σε πλήρες μέγεθος">
+    <button type="button" id="closePoster" class="poster-close" aria-label="Κλείσιμο αφίσας">✕</button>
+    <img id="posterFull" class="poster-full" alt="">
+    <p id="posterNote" class="poster-note">Φόρτωση πλήρους μεγέθους…</p>
   </dialog>
 
   <template id="cardTemplate">
