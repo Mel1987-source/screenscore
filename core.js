@@ -92,6 +92,13 @@ export function saveJson(key, value) {
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Indian cinema (Bollywood and the other Indian-language industries) is never shown.
+// Judged by the original language TMDB gives the title.
+export const EXCLUDED_LANGUAGES = new Set(["hi", "ta", "te", "ml", "kn", "bn", "mr", "pa", "gu", "or", "as"]);
+export function isExcludedTitle(x) {
+  return EXCLUDED_LANGUAGES.has(x?.original_language);
+}
+
 export function isFresh(entry, maxAgeDays) {
   return Boolean(entry && entry.t && Date.now() - entry.t < maxAgeDays * DAY_MS);
 }

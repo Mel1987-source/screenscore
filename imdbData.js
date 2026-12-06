@@ -2,7 +2,7 @@ import { MIN_IMDB_RATING, minVotesFor } from "./ratings.js";
 
 // Daily IMDb dataset built by scripts/build-imdb-data.mjs (GitHub Actions): the only source of ratings.
 // Lists are filtered and ranked locally, with no rating requests and no daily limit.
-import { dateStr, DAY_MS, genreForType, includeAnimation, normalize, setAvailableThemes, themeBit } from "./core.js";
+import { dateStr, DAY_MS, genreForType, includeAnimation, isExcludedTitle, normalize, setAvailableThemes, themeBit } from "./core.js";
 
 let data = null; // { generated, items: [], byTmdb: Map }
 let loading = null;
@@ -18,7 +18,7 @@ export function loadImdbData(force = false) {
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!json || json.v !== 1 || !Array.isArray(json.rows)) return null;
-        const items = json.rows.map(rowToItem);
+        const items = json.rows.map(rowToItem).filter((x) => !isExcludedTitle(x));
         searchIndex = null;
         setAvailableThemes(json.tags ? Object.keys(json.tags).map(Number) : null);
         data = {

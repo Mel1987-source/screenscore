@@ -1,3 +1,4 @@
+import { isExcludedTitle } from "./core.js";
 import { datasetImdbFor, datasetItem, hasImdbData } from "./imdbData.js";
 import { apiWithRetry } from "./tmdb.js";
 
@@ -52,6 +53,7 @@ export function minVotesFor(x) {
   return (Number(x?._where) || 0) & 2 ? CINOBO_MIN_VOTES : MIN_IMDB_VOTES;
 }
 export function isEligible(x) {
+  if (isExcludedTitle(x)) return false;
   const r = Number(x?._imdb?.rating),
     v = Number(x?._imdb?.votes);
   return r >= MIN_IMDB_RATING && v >= minVotesFor(x);

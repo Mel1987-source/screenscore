@@ -70,7 +70,7 @@ const dataSrv = http
     const recent = n % 83 === 0 ? daysAgo(30) : n % 89 === 0 ? daysAgo(400) : "";
     const body = n % 11 === 0 ? { movie_results: [], tv_results: [] } : types[n % 6].startsWith("tv")
       ? { movie_results: [], tv_results: [{ id: n, name: "Σειρά " + n, first_air_date: recent || "2010-01-01", poster_path: "/p.jpg", genre_ids: [18], original_language: "en" }] }
-      : { movie_results: [{ id: n, title: "Ταινία " + n, release_date: recent || "2001-02-03", poster_path: "/p.jpg", genre_ids: [18, 53], original_language: "el" }], tv_results: [] };
+      : { movie_results: [{ id: n, title: "Ταινία " + n, release_date: recent || "2001-02-03", poster_path: "/p.jpg", genre_ids: [18, 53], original_language: n % 71 === 0 ? "hi" : n % 73 === 0 ? "te" : "el" }], tv_results: [] };
     s.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
   })
   .listen(0);
@@ -250,6 +250,20 @@ await page.click("#lastYearBtn"); await waitStatus(page, /δεδομένα IMDb/
 const lyIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
 ok("tool: best of the last 365 days", (await page.$eval("#periodFilter", (s) => s.value)) === "365" && (await page.$eval("#sortFilter", (s) => s.value)) === "score" && lyIds.length > 0 && lyIds.every((id) => id % 83 === 0), JSON.stringify(lyIds));
 await page.selectOption("#periodFilter", "all"); await waitStatus(page, /δεδομένα IMDb/);
+// No Indian-language titles (Bollywood etc.) anywhere
+const indian = (ids) => ids.filter((id) => (id % 71 === 0 || id % 73 === 0) && [0, 5].includes(id % 6));
+const allIds = [];
+for (const sort of ["score", "votes", "newest"]) {
+  await page.selectOption("#sortFilter", sort); await waitStatus(page, /δεδομένα IMDb/);
+  allIds.push(...(await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]))));
+}
+ok("no Hindi/Telugu titles in lists", allIds.length > 100 && indian(allIds).length === 0, JSON.stringify(indian(allIds)));
+await page.fill("#searchInput", "Ταινία 1284"); await page.waitForTimeout(400);
+const sugOk = /Ταινία 1284/.test(await page.textContent("#searchSuggest"));
+await page.fill("#searchInput", "Ταινία 1278"); await page.waitForTimeout(400);
+ok("no Hindi titles in search suggestions", sugOk && !/Ταινία 1278/.test(await page.textContent("#searchSuggest")));
+await page.fill("#searchInput", ""); await page.selectOption("#sortFilter", "score"); await waitStatus(page, /δεδομένα IMDb/);
+ok("Hindi not offered as a language", !(await page.$$eval("#languageFilter option", (o) => o.map((x) => x.value))).includes("hi"));
 // Netflix / Cinobo
 const chipsOk = await page.$$eval("#results .movie-card", (n) =>
   n.every((c) => {
