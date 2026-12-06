@@ -117,6 +117,11 @@ export function includeAnimation() {
 // Translates the period filter into TMDB date params for a media type.
 export function periodRange(period) {
   const nowYear = new Date().getFullYear();
+  // Last 365 days: the third item is the exact start date, used instead of whole years.
+  if (period === "365") {
+    const since = new Date(Date.now() - 365 * 86400000);
+    return [since.getFullYear(), nowYear, dateStr(since)];
+  }
   if (period === "5") return [nowYear - 4, nowYear];
   if (period === "10") return [nowYear - 9, nowYear];
   if (/^\d{4}$/.test(period)) {
@@ -129,10 +134,45 @@ export function periodRange(period) {
 export function dateParams(type, range) {
   if (!range) return {};
   const f = type === "movie" ? "primary_release_date" : "first_air_date";
+  if (range[2]) return { [`${f}.gte`]: range[2], [`${f}.lte`]: dateStr(new Date()) };
   return { [`${f}.gte`]: `${range[0]}-01-01`, [`${f}.lte`]: `${range[1]}-12-31` };
 }
 
-export function genreOptions() {
+// Theme categories built from TMDB keywords (the daily build stores them as bits in "tags").
+// Value "twist" stays for bit 1 so old links keep working; the rest are "tag:<bit>".
+export const THEMES = [
+  { bit: 1, value: "twist", label: "Ανατροπή (plot twist)" },
+  { bit: 2, label: "Αληθινή ιστορία" },
+  { bit: 512, label: "Βιογραφία" },
+  { bit: 4, label: "Από βιβλίο" },
+  { bit: 8, label: "Ταξίδι στον χρόνο" },
+  { bit: 16, label: "Δυστοπία & αποκάλυψη" },
+  { bit: 32, label: "Ληστεία (heist)" },
+  { bit: 64, label: "Κατά συρροή δολοφόνος" },
+  { bit: 128, label: "Ψυχολογικό" },
+  { bit: 256, label: "Δικαστικό" },
+  { bit: 1024, label: "Αθλητισμός" },
+  { bit: 2048, label: "Επιβίωση" },
+  { bit: 4096, label: "Ενηλικίωση (coming of age)" },
+  { bit: 8192, label: "Χριστουγεννιάτικο" },
+  { bit: 16384, label: "Μίνι σειρά", type: "tv" },
+].map((t) => ({ ...t, value: t.value || `tag:${t.bit}` }));
+// The tag bit of a category value, or 0 for a normal TMDB genre / "all".
+export function themeBit(value) {
+  return THEMES.find((t) => t.value === String(value))?.bit || 0;
+}
+export function themeLabel(value) {
+  return THEMES.find((t) => t.value === String(value))?.label || "";
+}
+
+// Bits of the categories present in today's data (null = not known yet: list them all).
+let availableThemes = null;
+export function setAvailableThemes(bits) {
+  availableThemes = bits ? new Set(bits) : null;
+}
+
+export function genreOptions({ keep = false } = {}) {
+  const prev = $("genreFilter").value;
   const type = $("typeFilter").value;
   const seen = new Set();
   const list = [];
@@ -142,10 +182,12 @@ export function genreOptions() {
       list.push(g);
     }
   });
+  const themes = THEMES.filter((t) => (!t.type || type === "all" || t.type === type) && (!availableThemes || availableThemes.has(t.bit)));
   $("genreFilter").innerHTML =
     '<option value="all">Όλα τα είδη</option>' +
-    list.map((g) => `<option value="${g.id}">${g.name}</option>`).join("") +
-    '<option value="twist">Ανατροπή (plot twist)</option>';
+    `<optgroup label="Είδη">${list.map((g) => `<option value="${g.id}">${g.name}</option>`).join("")}</optgroup>` +
+    `<optgroup label="Θεματικές">${themes.map((t) => `<option value="${t.value}">${t.label}</option>`).join("")}</optgroup>`;
+  if (keep && [...$("genreFilter").options].some((o) => o.value === prev)) $("genreFilter").value = prev;
 }
 
 export function titleOf(x, type) {

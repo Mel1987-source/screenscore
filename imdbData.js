@@ -2,7 +2,7 @@ import { MIN_IMDB_RATING, minVotesFor } from "./ratings.js";
 
 // Daily IMDb dataset built by scripts/build-imdb-data.mjs (GitHub Actions): the only source of ratings.
 // Lists are filtered and ranked locally, with no rating requests and no daily limit.
-import { dateStr, DAY_MS, genreForType, includeAnimation, normalize } from "./core.js";
+import { dateStr, DAY_MS, genreForType, includeAnimation, normalize, setAvailableThemes, themeBit } from "./core.js";
 
 let data = null; // { generated, items: [], byTmdb: Map }
 let loading = null;
@@ -20,6 +20,7 @@ export function loadImdbData(force = false) {
         if (!json || json.v !== 1 || !Array.isArray(json.rows)) return null;
         const items = json.rows.map(rowToItem);
         searchIndex = null;
+        setAvailableThemes(json.tags ? Object.keys(json.tags).map(Number) : null);
         data = {
           generated: json.generated,
           items,
@@ -34,7 +35,11 @@ export function loadImdbData(force = false) {
 // "Genre" value for the plot-twist category (a TMDB keyword tag, not a TMDB genre).
 export const TWIST = "twist";
 export function hasTwistTags() {
-  return Boolean(data?.items.some((x) => x._tags & 1));
+  return hasThemeTag(1);
+}
+// True once the daily build has produced this category (new categories appear after the next run).
+export function hasThemeTag(bit) {
+  return Boolean(data?.items.some((x) => x._tags & bit));
 }
 export function hasImdbData() {
   return Boolean(data);
@@ -70,7 +75,7 @@ function rowToItem(r) {
   x._runtime = runtime || 0;
   x._fromDataset = true;
   x._where = where || 0; // 1 = Netflix, 2 = Cinobo (Cyprus)
-  x._tags = tags || 0; // 1 = plot twist (TMDB keywords)
+  x._tags = tags || 0; // theme bits from TMDB keywords, see THEMES in core.js
   // [added on Netflix, added on Cinobo, gone from Netflix, gone from Cinobo] as day numbers (last 30 days only)
   x._avail = Array.isArray(avail) ? avail : null;
   x._orig = original || ""; // original-language title (empty when it equals the Greek title)
@@ -113,8 +118,9 @@ export function queryImdbData(f = {}) {
     if (f.type && f.type !== "all" && x.media_type !== f.type) return false;
     const ids = x.genre_ids;
     if (!includeAnimation() && String(f.genre) !== "16" && ids.includes(16)) return false;
-    if (f.genre === TWIST) {
-      if (!(x._tags & 1)) return false;
+    const bit = themeBit(f.genre);
+    if (bit) {
+      if (!(x._tags & bit)) return false;
     } else if (f.genre && f.genre !== "all") {
       const g = genreForType(f.genre, x.media_type);
       if (g === null || !ids.includes(Number(g))) return false;
@@ -123,6 +129,7 @@ export function queryImdbData(f = {}) {
     if (f.excludeTvGenres && x.media_type === "tv" && ids.some((g) => f.excludeTvGenres.includes(g))) return false;
     const year = Number(String(x._date || "").slice(0, 4));
     if (f.yearRange && !(year >= f.yearRange[0] && year <= f.yearRange[1])) return false;
+    if (f.yearRange?.[2] && !(x._date && x._date >= f.yearRange[2])) return false; // exact start (last 365 days)
     if (x._date && x._date > today) return false; // not released yet
     if (cutoff && !(x._date && x._date <= cutoff)) return false;
     if (f.language && f.language !== "all" && x.original_language !== f.language) return false;

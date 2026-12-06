@@ -190,10 +190,29 @@ function catalogue(type, providerIds) {
   return collect(type, `watch_region=${REGION}&with_watch_providers=${providerIds.join("|")}&with_watch_monetization_types=flatrate|free|ads`);
 }
 
-// ===== Tags from TMDB keywords: bit 1 = plot twist =====
-const TAGS = [{ bit: 1, name: "plot twist", keywords: ["plot twist", "twist ending", "surprise ending"] }];
+// ===== Theme tags from TMDB keywords (bits must match THEMES in core.js) =====
+// Only exact keyword names are used; a name TMDB does not have is skipped and logged.
+const TAGS = [
+  { bit: 1, name: "plot twist", keywords: ["plot twist", "twist ending", "surprise ending"] },
+  { bit: 2, name: "true story", keywords: ["based on true story", "based on a true story", "true story"] },
+  { bit: 4, name: "from a book", keywords: ["based on novel or book", "based on novel", "based on book"] },
+  { bit: 8, name: "time travel", keywords: ["time travel", "time loop"] },
+  { bit: 16, name: "dystopia", keywords: ["dystopia", "post-apocalyptic future", "apocalypse"] },
+  { bit: 32, name: "heist", keywords: ["heist", "bank robbery", "heist movie"] },
+  { bit: 64, name: "serial killer", keywords: ["serial killer"] },
+  { bit: 128, name: "psychological", keywords: ["psychological thriller", "psychological drama"] },
+  { bit: 256, name: "courtroom", keywords: ["courtroom", "courtroom drama", "legal drama"] },
+  { bit: 512, name: "biography", keywords: ["biography"] },
+  { bit: 1024, name: "sport", keywords: ["sport", "sports"] },
+  { bit: 2048, name: "survival", keywords: ["survival"] },
+  { bit: 4096, name: "coming of age", keywords: ["coming of age"] },
+  { bit: 8192, name: "christmas", keywords: ["christmas"] },
+  { bit: 16384, name: "miniseries", keywords: ["miniseries"], types: ["tv"] },
+];
+// Titles in the app need ≥200 IMDb votes, so TMDB titles with almost no votes can be skipped: far fewer pages to fetch.
+const TAG_MIN_TMDB_VOTES = 5;
 async function keywordTags() {
-  const tags = { movie: new Map(), tv: new Map() };
+  const tags = { movie: new Map(), tv: new Map(), found: [] };
   for (const tag of TAGS) {
     try {
       const ids = [];
@@ -206,11 +225,12 @@ async function keywordTags() {
         console.log(`  ${tag.name}: no TMDB keyword found`);
         continue;
       }
-      for (const type of ["movie", "tv"]) {
-        const set = await collect(type, `with_keywords=${[...new Set(ids)].join("|")}`);
+      for (const type of tag.types || ["movie", "tv"]) {
+        const set = await collect(type, `with_keywords=${[...new Set(ids)].join("|")}&vote_count.gte=${TAG_MIN_TMDB_VOTES}`);
         set.forEach((id) => tags[type].set(id, (tags[type].get(id) || 0) | tag.bit));
         console.log(`  ${tag.name} ${type}: ${set.size} titles (keyword ids ${[...new Set(ids)].join(",")})`);
       }
+      tags.found.push(tag); // the app lists only the categories built here
     } catch (e) {
       // Tags are a bonus: a failure here must not stop the ratings update.
       console.log(`  ${tag.name} skipped: ${e.message}`);
@@ -312,7 +332,7 @@ async function main() {
   console.log(`Streaming availability in ${REGION} (Netflix, Cinobo)…`);
   const where = await streamingAvailability();
   const cinobo = await cinoboImdbIds(where, map);
-  console.log("Keyword tags (plot twist)…");
+  console.log("Keyword tags (themes)…");
   const tags = await keywordTags();
   console.log(`Reading IMDb ratings (votes ≥ ${MIN_VOTES}, Cinobo ≥ ${CINOBO_MIN_VOTES}, rating ≥ ${MIN_RATING})…`);
   const ratings = await readRatings(cinobo);
@@ -340,7 +360,7 @@ async function main() {
     minRating: MIN_RATING,
     fields: ["imdb", "tmdb", "type", "title", "date", "rating10", "votes", "runtime", "genres", "lang", "poster", "backdrop", "where", "tags", "avail", "original", "en"],
     today,
-    tags: Object.fromEntries(TAGS.map((t) => [t.bit, t.name])),
+    tags: Object.fromEntries(tags.found.map((t) => [t.bit, t.name])),
     services: Object.fromEntries(SERVICES.map((s) => [s.bit, s.name])),
     rows,
   };

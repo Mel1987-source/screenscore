@@ -40,11 +40,12 @@ const dataSrv = http
       return json({ results: [{ provider_id: 8, provider_name: "Netflix" }, { provider_id: 1796, provider_name: "Netflix basic with Ads" }, { provider_id: 555, provider_name: "Cinobo" }, { provider_id: 9, provider_name: "Amazon Prime Video" }] });
     if (u.pathname === "/3/search/keyword") {
       const q = u.searchParams.get("query");
-      return json({ results: q === "plot twist" ? [{ id: 901, name: "plot twist" }, { id: 902, name: "oliver twist" }] : q === "twist ending" ? [{ id: 903, name: "twist ending" }] : [] });
+      return json({ results: q === "plot twist" ? [{ id: 901, name: "plot twist" }, { id: 902, name: "oliver twist" }] : q === "twist ending" ? [{ id: 903, name: "twist ending" }] : q === "time travel" ? [{ id: 904, name: "time travel" }, { id: 905, name: "time travel romance" }] : [] });
     }
     const dm = u.pathname.match(/^\/3\/discover\/(movie|tv)$/);
     if (dm && u.searchParams.has("with_keywords")) {
       // Plot twist: ids divisible by 5 (only if the exact keyword ids were used)
+      if (u.searchParams.get("with_keywords") === "904") return json({ page: 1, total_pages: 1, results: Array.from({ length: 3000 }, (_, i) => i + 1).filter((n) => n % 13 === 0).map((id) => ({ id })) });
       if (u.searchParams.get("with_keywords") !== "901|903") return json({ page: 1, total_pages: 1, results: [] });
       const ids = Array.from({ length: 3000 }, (_, i) => i + 1).filter((n) => n % 5 === 0);
       return json({ page: 1, total_pages: 1, results: ids.map((id) => ({ id })) });
@@ -64,9 +65,12 @@ const dataSrv = http
     if (!m) return s.writeHead(404).end();
     if (+m[1] >= 9996) return json({ movie_results: [{ id: +m[1], title: "Ταινία " + m[1], release_date: "2015-01-01", poster_path: "/p.jpg", genre_ids: [18], original_language: "el" }], tv_results: [] });
     const n = +m[1];
+    // A few recent titles for the "last 365 days" filter: n % 83 → 30 days ago, n % 89 → 400 days ago.
+    const daysAgo = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+    const recent = n % 83 === 0 ? daysAgo(30) : n % 89 === 0 ? daysAgo(400) : "";
     const body = n % 11 === 0 ? { movie_results: [], tv_results: [] } : types[n % 6].startsWith("tv")
-      ? { movie_results: [], tv_results: [{ id: n, name: "Σειρά " + n, first_air_date: "2010-01-01", poster_path: "/p.jpg", genre_ids: [18], original_language: "en" }] }
-      : { movie_results: [{ id: n, title: "Ταινία " + n, release_date: "2001-02-03", poster_path: "/p.jpg", genre_ids: [18, 53], original_language: "el" }], tv_results: [] };
+      ? { movie_results: [], tv_results: [{ id: n, name: "Σειρά " + n, first_air_date: recent || "2010-01-01", poster_path: "/p.jpg", genre_ids: [18], original_language: "en" }] }
+      : { movie_results: [{ id: n, title: "Ταινία " + n, release_date: recent || "2001-02-03", poster_path: "/p.jpg", genre_ids: [18, 53], original_language: "el" }], tv_results: [] };
     s.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
   })
   .listen(0);
@@ -227,7 +231,25 @@ await page.selectOption("#genreFilter", "twist"); await waitStatus(page, /δεδ
 const twistIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
 ok("plot twist category (exact keywords only)", twistIds.length > 0 && twistIds.every((id) => id % 5 === 0), `${twistIds.length} titles`);
 ok("plot twist in URL", page.url().includes("genre=twist"));
+// New theme categories (v42)
+await page.selectOption("#genreFilter", "tag:8"); await waitStatus(page, /δεδομένα IMDb|δεν έχει ακόμα/);
+const ttIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
+ok("theme: time travel (exact keyword only)", ttIds.length > 0 && ttIds.every((id) => id % 13 === 0), `${ttIds.length} titles`);
+ok("theme in URL", page.url().includes("genre=tag%3A8") || page.url().includes("genre=tag:8"), page.url());
+ok("themes grouped in the menu", (await page.$$eval("#genreFilter optgroup", (g) => g.map((x) => x.label))).join() === "Είδη,Θεματικές");
+const themeOpts = await page.$$eval("#genreFilter optgroup[label='Θεματικές'] option", (o) => o.map((x) => x.value));
+ok("only categories that today's data has are listed", themeOpts.includes("twist") && themeOpts.includes("tag:8") && !themeOpts.includes("tag:8192"), JSON.stringify(themeOpts));
 await page.selectOption("#genreFilter", "all"); await waitStatus(page, /δεδομένα IMDb/);
+// Last 365 days
+await page.selectOption("#periodFilter", "365"); await waitStatus(page, /δεδομένα IMDb/);
+const yearIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
+ok("period: last 365 days only", yearIds.length > 0 && yearIds.every((id) => id % 83 === 0), JSON.stringify(yearIds));
+ok("period 365 in URL + title", page.url().includes("period=365") && /365 ημέρες/.test(await page.textContent("#resultsTitle")));
+await page.selectOption("#periodFilter", "all"); await page.selectOption("#sortFilter", "votes"); await waitStatus(page, /δεδομένα IMDb/);
+await page.click("#lastYearBtn"); await waitStatus(page, /δεδομένα IMDb/);
+const lyIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
+ok("tool: best of the last 365 days", (await page.$eval("#periodFilter", (s) => s.value)) === "365" && (await page.$eval("#sortFilter", (s) => s.value)) === "score" && lyIds.length > 0 && lyIds.every((id) => id % 83 === 0), JSON.stringify(lyIds));
+await page.selectOption("#periodFilter", "all"); await waitStatus(page, /δεδομένα IMDb/);
 // Netflix / Cinobo
 const chipsOk = await page.$$eval("#results .movie-card", (n) =>
   n.every((c) => {

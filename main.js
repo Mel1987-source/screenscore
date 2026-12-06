@@ -168,6 +168,22 @@ const TOOLS = [
   ["backupBtn", openBackup, "backup"],
   ["importBtn", openImport, "import"],
 ];
+// Best of the last 365 days, all categories: resets the main filters and ranks by IMDb.
+$("lastYearBtn").addEventListener("click", () => {
+  $("searchInput").value = "";
+  $("typeFilter").value = "all";
+  genreOptions();
+  $("genreFilter").value = "all";
+  $("sortFilter").value = "score";
+  $("periodFilter").value = "365";
+  $("minRatingFilter").value = $("minRatingFilter").options[0].value;
+  if ($("countryFilter").value !== "all") $("countryFilter").value = "all";
+  if ($("languageFilter").value !== "all") $("languageFilter").value = "all";
+  const panel = $("toolPanel");
+  if (panel) panel.hidden = true;
+  loadDiscover();
+  $("resultsTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+});
 for (const [id, fn, name] of TOOLS)
   $(id).addEventListener("click", () => {
     setToolInUrl(name);
@@ -287,6 +303,7 @@ $("searchInput").addEventListener("keydown", (e) => {
     $("ptrText").textContent = "Ανανέωση…";
     try {
       await reloadImdbData();
+      genreOptions({ keep: true });
       await loadDiscover();
       checkWatchlistArrivals();
       if (syncConfigured()) await syncNow();
@@ -307,6 +324,7 @@ async function start() {
   applyUrlToFilters();
   renderSkeleton();
   await loadImdbData();
+  genreOptions({ keep: true }); // list only the categories that today's data has
   if (hasTmdbAccess() || hasImdbData()) loadDiscover();
   else {
     $("notice").hidden = false;
