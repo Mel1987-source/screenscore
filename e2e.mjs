@@ -168,6 +168,8 @@ const first = await page.$eval("#results .movie-card", (c) => c.querySelector(".
 ok("IMDb rating on card", first.startsWith("IMDb"), first);
 const allCards = await page.$$eval("#results .movie-card", (n) => n.map((c) => [parseFloat(c.querySelector(".rating-score").textContent.split("★")[1]), +c.querySelector(".votes").textContent.replace(/\D/g, "")]));
 ok("every title ≥6.0 and ≥500 votes", allCards.every(([r, v]) => r >= 6 && v >= 500), `${allCards.length} titles`);
+// The tools sit above the list (v44), so bring the first cards into view before checking lazy overviews.
+await page.$eval("#resultsTitle", (h) => h.scrollIntoView({ block: "start" }));
 await page.waitForFunction(() => /Ελληνική περίληψη/.test(document.querySelector("#results .overview").textContent), null, { timeout: 5000 }).catch(() => {});
 ok("lazy overview", /Ελληνική περίληψη/.test(await page.textContent("#results .overview")));
 const lazyCalls = calls.filter((c) => /^\/(movie|tv)\/\d+\?/.test(c)).length;

@@ -185,9 +185,16 @@ $("lastYearBtn").addEventListener("click", () => {
   $("resultsTitle").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 for (const [id, fn, name] of TOOLS)
-  $(id).addEventListener("click", () => {
+  $(id).addEventListener("click", async () => {
     setToolInUrl(name);
-    fn();
+    // The tools sit above the list: a tool that fills the list scrolls down to it once it has loaded,
+    // a tool that opens its own panel keeps the panel in view (showTool scrolls to it).
+    $("toolPanel").hidden = true;
+    try {
+      await fn();
+    } finally {
+      if ($("toolPanel").hidden) $("resultsTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   });
 
 $("importBackupFile").addEventListener("change", (e) => {
