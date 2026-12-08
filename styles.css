@@ -182,3 +182,9 @@ html[data-look="light"] .original-title{color:#5d6b80}
 .poster-close{position:fixed;top:calc(12px + env(safe-area-inset-top));right:14px;z-index:2;width:42px;height:42px;border-radius:50%;border:1px solid #ffffff44;background:#000000aa;color:#fff;font-size:20px}
 .poster-note{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#c9d3e2;font-size:12px;margin:0}
 html[data-look="light"] .poster-dialog{background:#000}
+
+/* v45: awards */
+.award-line{margin:-3px 0 8px;font-size:10.5px;font-weight:700;color:#c9b27a}.award-line.won{color:#f6d58a}
+html[data-look="light"] .award-line{color:#8a6a1f}html[data-look="light"] .award-line.won{color:#7a5a00}
+.year-range{display:grid;grid-template-columns:1fr 1fr;gap:10px}.year-range>div{min-width:0}
+.tool-hidden{margin-top:12px;font-size:12px;color:var(--muted)}.tool-hidden summary{cursor:pointer;color:var(--accent2)}.tool-hidden ul{margin:6px 0 0;padding-left:18px;max-height:220px;overflow:auto}.tool-hidden li{margin:2px 0}

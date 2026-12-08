@@ -18,6 +18,7 @@ import { Readable } from "node:stream";
 import fs from "node:fs";
 import path from "node:path";
 
+import { buildAwards } from "./build-awards.mjs";
 const OUT_DIR = path.resolve(process.argv[2] || "data");
 const IMDB = process.env.IMDB_BASE_URL || "https://datasets.imdbws.com";
 const TMDB = process.env.TMDB_API_BASE || "https://api.themoviedb.org/3";
@@ -52,12 +53,15 @@ async function* tsvRows(file) {
 
 // Cinobo titles (independent/festival cinema) only need CINOBO_MIN_VOTES; everything else needs MIN_VOTES.
 const CINOBO_MIN_VOTES = Number(process.env.CINOBO_MIN_VOTES || 200);
-async function readRatings(cinoboImdb = new Set()) {
+// extraImdb: award / Oscar-submission titles, kept whatever their rating or votes (third item: false =
+// outside the app's rules, shown only in the award lists).
+async function readRatings(cinoboImdb = new Set(), extraImdb = new Set()) {
   const ratings = new Map();
   for await (const [tconst, avg, votes] of tsvRows("title.ratings.tsv.gz")) {
     const v = Number(votes),
       r = Number(avg);
-    if (r >= MIN_RATING && (v >= MIN_VOTES || (v >= CINOBO_MIN_VOTES && cinoboImdb.has(tconst)))) ratings.set(tconst, [r, v]);
+    const ok = r >= MIN_RATING && (v >= MIN_VOTES || (v >= CINOBO_MIN_VOTES && cinoboImdb.has(tconst)));
+    if (ok || extraImdb.has(tconst)) ratings.set(tconst, [r, v, ok]);
   }
   return ratings;
 }
@@ -84,13 +88,14 @@ async function cinoboImdbIds(where, map) {
   return ids;
 }
 
-async function readBasics(ratings) {
+async function readBasics(ratings, extraImdb = new Set()) {
   const titles = [];
   // tconst titleType primaryTitle originalTitle isAdult startYear endYear runtimeMinutes genres
   for await (const c of tsvRows("title.basics.tsv.gz")) {
-    const rt = ratings.get(c[0]);
+    // Award titles without any IMDb rating are kept too (rating 0).
+    const rt = ratings.get(c[0]) || (extraImdb.has(c[0]) ? [0, 0, false] : null);
     if (!rt || !(c[1] in TYPES) || c[4] === "1") continue;
-    titles.push({ imdb: c[0], type: TYPES[c[1]], name: c[2], original: c[3] && c[3] !== "\\N" ? c[3] : c[2], year: c[5] === "\\N" ? "" : c[5], runtime: c[7] === "\\N" ? 0 : Number(c[7]) || 0, rating: rt[0], votes: rt[1] });
+    titles.push({ imdb: c[0], type: TYPES[c[1]], name: c[2], original: c[3] && c[3] !== "\\N" ? c[3] : c[2], year: c[5] === "\\N" ? "" : c[5], runtime: c[7] === "\\N" ? 0 : Number(c[7]) || 0, rating: rt[0], votes: rt[1], ok: rt[2] });
   }
   return titles;
 }
@@ -334,24 +339,34 @@ async function main() {
   const cinobo = await cinoboImdbIds(where, map);
   console.log("Keyword tags (themes)…");
   const tags = await keywordTags();
+  // Awards first: their titles are kept even outside the app's rating rules (award lists show them all).
+  console.log("Awards & festivals (Wikidata, Wikipedia)…");
+  const awards = await buildAwards(map);
+  const ttOf = (n) => `tt${String(n).padStart(7, "0")}`;
+  const awardImdb = new Set([...awards.list.map((x) => ttOf(x[0])), ...awards.italy.filter((r) => r[1]).map((r) => ttOf(r[1]))]);
   console.log(`Reading IMDb ratings (votes ≥ ${MIN_VOTES}, Cinobo ≥ ${CINOBO_MIN_VOTES}, rating ≥ ${MIN_RATING})…`);
-  const ratings = await readRatings(cinobo);
-  console.log(`  ${ratings.size} rated titles pass the thresholds`);
-  const titles = await readBasics(ratings);
+  const ratings = await readRatings(cinobo, awardImdb);
+  console.log(`  ${[...ratings.values()].filter((r) => r[2]).length} rated titles pass the thresholds (+ award titles outside them)`);
+  const titles = await readBasics(ratings, awardImdb);
   console.log(`  ${titles.length} films/series after type filter`);
   await mapAll(titles, map);
   console.log("New / gone on Netflix & Cinobo…");
   const hist = updateAvailabilityHistory(where, map);
   fs.writeFileSync(mapFile, JSON.stringify(map));
 
-  const rows = [];
+  const rows = [],
+    extra = [];
   for (const t of titles) {
     const rec = map[t.imdb];
     if (!rec || rec[0] === 0) continue;
     const [tmdbId, type, name, date, poster, genreIds, lang, backdrop] = rec;
-    rows.push([Number(t.imdb.slice(2)), tmdbId, type, name || t.name, date || (t.year ? `${t.year}-01-01` : ""), Math.round(t.rating * 10), t.votes, t.runtime, genreIds, lang, poster, t.votes >= BACKDROP_MIN_VOTES ? backdrop : "", where[type ? "tv" : "movie"].get(tmdbId) || 0, tags[type ? "tv" : "movie"].get(tmdbId) || 0, recentAvailability(hist, type ? "tv" : "movie", tmdbId), sameTitle(t.original, name) ? "" : t.original, sameTitle(t.name, t.original) || sameTitle(t.name, name) ? "" : t.name]);
+    (t.ok ? rows : extra).push([Number(t.imdb.slice(2)), tmdbId, type, name || t.name, date || (t.year ? `${t.year}-01-01` : ""), Math.round(t.rating * 10), t.votes, t.runtime, genreIds, lang, poster, t.votes >= BACKDROP_MIN_VOTES ? backdrop : "", where[type ? "tv" : "movie"].get(tmdbId) || 0, tags[type ? "tv" : "movie"].get(tmdbId) || 0, recentAvailability(hist, type ? "tv" : "movie", tmdbId), sameTitle(t.original, name) ? "" : t.original, sameTitle(t.name, t.original) || sameTitle(t.name, name) ? "" : t.name]);
   }
   rows.sort((a, b) => b[6] - a[6]);
+  // Award titles outside the app's rules: same row format, used only by the award lists.
+  awards.extra = extra;
+  const known = new Set([...rows, ...extra].map((r) => r[0]));
+  awards.list = awards.list.filter((x) => known.has(x[0]));
   const out = {
     v: 1,
     generated: new Date().toISOString(),
@@ -362,6 +377,7 @@ async function main() {
     today,
     tags: Object.fromEntries(tags.found.map((t) => [t.bit, t.name])),
     services: Object.fromEntries(SERVICES.map((s) => [s.bit, s.name])),
+    awards,
     rows,
   };
   const file = path.join(OUT_DIR, "imdb-titles.json");

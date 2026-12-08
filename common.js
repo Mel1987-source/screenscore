@@ -78,10 +78,11 @@ export async function rankAndShow(rows, title, opts = {}) {
 }
 
 // Lists answered from the daily IMDb dataset: no requests, instant.
-export function showDatasetList(items, title, note = "") {
+export function showDatasetList(items, title, note = "", { sort = "score", limit = 100 } = {}) {
   $("resultsTitle").textContent = title;
-  state.items = finalSort(items.filter(matchesService), "score").slice(0, 100);
+  state.items = finalSort(items.filter(matchesService), sort).slice(0, limit);
   renderResults(`Δεν βρέθηκαν τίτλοι για «${title}» με αυτά τα κριτήρια.`);
+  $("resultsTitle").scrollIntoView({ behavior: "smooth", block: "start" }); // the list is below the tools
   setStatus(`${title} · ${state.items.length} τίτλοι · δεδομένα IMDb ${imdbDataDate()}${note ? " · " + note : ""}`);
 }
 // allowDataset: the tool can answer from the IMDb dataset without a TMDB key.

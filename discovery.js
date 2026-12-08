@@ -240,33 +240,6 @@ export function v24Runtime() {
     }, true);
 }
 
-// --- Awards: keyword-based hints only ---
-export function v24Awards() {
-  if (!requireKey()) return;
-  showTool(
-    `<h3>Βραβεία & φεστιβάλ</h3><p>Το TMDB δεν έχει επίσημο μητρώο βραβείων. Εδώ αναζητούνται ταινίες με σχετικές λέξεις-κλειδιά TMDB — είναι ενδείξεις, όχι πιστοποίηση βράβευσης.</p><label for="awardSearch">Αναζήτηση</label><select id="awardSearch"><option value="oscar">Oscar / Academy Awards</option><option value="bafta">BAFTA</option><option value="palme d'or">Χρυσός Φοίνικας</option><option value="cannes">Φεστιβάλ Καννών</option><option value="golden globe">Χρυσή Σφαίρα</option></select><div class="tool-actions"><button class="primary-button" id="awardGo">Αναζήτηση</button></div>`,
-  );
-  $("awardGo").onclick = () =>
-    runTool("Βραβεία & φεστιβάλ", async () => {
-      const isStale = beginLoad();
-      const q = $("awardSearch").value;
-      const d = await apiWithRetry("/search/keyword", { query: q, page: 1 });
-      const ids = (d.results || []).slice(0, 5).map((x) => x.id);
-      if (!ids.length) {
-        showTool("<p>Δεν βρέθηκαν σχετικές λέξεις-κλειδιά στο TMDB.</p>");
-        return;
-      }
-      const label = $("awardSearch").selectedOptions[0].textContent;
-      const rows = await fetchPages(
-        "/discover/movie",
-        { with_keywords: ids.join("|"), sort_by: "vote_average.desc", "vote_count.gte": state.minVotes, include_adult: state.showAdult },
-        "movie",
-        { maxPages: 5, label, isStale },
-      );
-      await rankAndShow(rows, `Σχετικοί τίτλοι: ${label}`, { isStale });
-    });
-}
-
 // --- Tonight: prefers your own "want to watch" list, never suggests something already watched ---
 export function pickTonight() {
   const prefGenres = (state.profile?.genreIds || []).map(Number);

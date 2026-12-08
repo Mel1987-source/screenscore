@@ -1,7 +1,7 @@
 import { $, IMG_BASE, escapeHtml, genreNames, state } from "./core.js";
 import { openDetails } from "./details.js";
 import { originalTitleOf, recentArrivals } from "./imdbData.js";
-import { primaryRating, reliabilityScore, smoothedRankingScore } from "./ratings.js";
+import { isEligible, primaryRating, reliabilityScore, smoothedRankingScore } from "./ratings.js";
 import { serviceChipsHtml } from "./services.js";
 import { apiWithRetry, hasTmdbAccess } from "./tmdb.js";
 import { toggleWatch, updatePersonalRating, updateWatchStatus } from "./watchlist.js";
@@ -23,12 +23,17 @@ export function renderCard(x, container, compact = false, rank = null) {
   const orig = originalTitleOf(x);
   if (orig) node.querySelector(".movie-title-row").insertAdjacentHTML("afterend", `<p class="original-title" lang="${escapeHtml(x.original_language || "")}">${escapeHtml(orig)}</p>`);
   node.querySelector(".genres").textContent = genreNames(x, x.media_type).join(" · ") || "Είδος μη διαθέσιμο";
+  if (x._award) node.querySelector(".genres").insertAdjacentHTML("afterend", `<p class="award-line${x._awardWon ? " won" : ""}">${escapeHtml(x._award)}</p>`);
   const pr = primaryRating(x);
   node.querySelector(".votes").textContent = pr.votes ? `${pr.votes.toLocaleString("el-GR")} ψήφοι ${pr.source}` : "";
   const scoreEl = node.querySelector(".rating-score");
   scoreEl.textContent = pr.value ? `IMDb ★ ${pr.value.toFixed(1)}/10` : "Χωρίς βαθμολογία IMDb";
   scoreEl.classList.toggle("fallback-score", !pr.value);
-  node.querySelector(".rating-label").textContent = pr.value ? `Βαθμολογία κατάταξης: ${smoothedRankingScore(x).toFixed(2)}` : "Εκτός ορίων: κάτω από 500 ψήφους ή 6,0";
+  node.querySelector(".rating-label").textContent = !pr.value
+    ? "Χωρίς βαθμολογία ή εκτός ορίων"
+    : isEligible(x)
+      ? `Βαθμολογία κατάταξης: ${smoothedRankingScore(x).toFixed(2)}`
+      : "Εκτός ορίου εφαρμογής (λίγες ψήφοι ή κάτω από 6,0)";
   const confidence = node.querySelector(".confidence-line");
   confidence.textContent = pr.votes ? `Αξιοπιστία δείγματος: ${reliabilityScore(x)}/100` : "";
   confidence.title = "Ενδεικτικός δείκτης βασισμένος στον αριθμό ψήφων της πηγής, όχι πιθανότητα ή βαθμολογία ταινίας.";

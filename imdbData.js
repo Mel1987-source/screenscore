@@ -21,11 +21,15 @@ export function loadImdbData(force = false) {
         const items = json.rows.map(rowToItem).filter((x) => !isExcludedTitle(x));
         searchIndex = null;
         setAvailableThemes(json.tags ? Object.keys(json.tags).map(Number) : null);
+        // Award titles outside the rating rules: findable by id (award lists, details), never in normal lists.
+        const extra = (json.awards?.extra || []).map(rowToItem).filter((x) => !isExcludedTitle(x));
+        const all = items.concat(extra);
         data = {
           generated: json.generated,
           items,
-          byTmdb: new Map(items.map((x) => [`${x.media_type}:${x.id}`, x])),
-          byImdb: new Map(items.map((x) => [x._imdb.imdbID, x])),
+          byTmdb: new Map(all.map((x) => [`${x.media_type}:${x.id}`, x])),
+          byImdb: new Map(all.map((x) => [x._imdb.imdbID, x])),
+          awards: json.awards || null,
         };
         return data;
       })
@@ -84,6 +88,10 @@ function rowToItem(r) {
   return x;
 }
 
+// Awards & festivals (Wikidata) and Italy's Oscar submissions (Wikipedia), built daily.
+export function awardsData() {
+  return data?.awards || null;
+}
 export function datasetItemByImdb(imdbId) {
   const hit = data?.byImdb.get(imdbId);
   return hit ? { ...hit } : null;

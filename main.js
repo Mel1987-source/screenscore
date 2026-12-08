@@ -1,9 +1,10 @@
 import { checkWatchlistArrivals } from "./alerts.js";
 import { openCompare, showAnalytics, v25ScoreEngine } from "./analysis.js";
+import { awardsTool, italyOscarTool } from "./awards.js";
 import { $, escapeHtml, genreOptions, setStatus, state } from "./core.js";
 import { currentDetailItem, openDetails, openPosterViewer, openTitleByKey, toggleDetailWatch, updateDetailWatchButton } from "./details.js";
 import { loadDiscover } from "./discover.js";
-import { loadRecommendations, openNewOnServices, openNewReleaseChoices, openPeopleSearch, pickTonight, v24Awards, v24Franchise, v24Mood, v24Runtime, v26HiddenGems } from "./discovery.js";
+import { loadRecommendations, openNewOnServices, openNewReleaseChoices, openPeopleSearch, pickTonight, v24Franchise, v24Mood, v24Runtime, v26HiddenGems } from "./discovery.js";
 import { fold, hasImdbData, loadImdbData, originalTitleOf, reloadImdbData, suggestTitles } from "./imdbData.js";
 import { openImport } from "./importer.js";
 import { importBackupFile, openBackup, v24FamilyList, v24Layout, v24SaveFilters, v25Profile } from "./personal.js";
@@ -155,7 +156,8 @@ const TOOLS = [
   ["moodBtn", v24Mood, "mood"],
   ["peopleSearchBtn", openPeopleSearch, "people"],
   ["franchiseBtn", v24Franchise, "franchise"],
-  ["awardsBtn", v24Awards, "awards"],
+  ["awardsBtn", awardsTool, "awards"],
+  ["italyOscarBtn", italyOscarTool, "italy"],
   ["runtimeBtn", v24Runtime, "runtime"],
   ["tonightBtn", pickTonight, "tonight"],
   ["statsBtn", showAnalytics, "analysis"],

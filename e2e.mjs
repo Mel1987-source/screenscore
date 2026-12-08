@@ -30,12 +30,47 @@ for (const id of ["tt0009996", "tt0009997"]) {
   ratings += `${id}\t7.5\t300\n`;
   basics += `${id}\tmovie\tLow ${id}\tLow\t0\t2015\t\\N\t95\tDrama\n`;
 }
+// ---- Awards mock data ----
+const { AWARDS } = await import("./build-awards.mjs");
+const ttOf = (n) => `tt${String(n).padStart(7, "0")}`;
+const wikiQid = (t) => (AWARDS.findIndex((a) => a.page === t) >= 0 ? `Q${9000 + AWARDS.findIndex((a) => a.page === t)}` : /^Film \d+$/.test(t) ? `Q${800000 + Number(t.slice(5))}` : undefined);
+// Italy: 50 submissions 1956–2005, films n = 1200 + 6k (some are not in the app's data), plus one without an article.
+const italyResult = (k) => (k % 10 === 0 ? "Won Academy Award" : k % 4 === 1 ? "Nominated" : k % 7 === 2 ? "Made shortlist" : "Not nominated");
+function italyTableHtml() {
+  let rows = "<tr><th>Year (Ceremony)</th><th>Film title used in nomination</th><th>Original title</th><th>Director(s)</th><th>Result</th></tr>";
+  for (let k = 0; k < 50; k++) rows += `<tr><td><a href="/wiki/Ceremony_${k}">${1956 + k}</a> (${29 + k}th)</td><td><i><a href="/wiki/Film_${1200 + 6 * k}">Film ${1200 + 6 * k}</a></i></td><td>Orig</td><td>Director</td><td>${italyResult(k)}<sup>[1]</sup></td></tr>`;
+  rows += `<tr><td>2006 (79th)</td><td><i>Lost Film</i></td><td>—</td><td>Nobody</td><td>Not nominated</td></tr>`;
+  return `<p>Intro</p><table class="wikitable sortable">${rows}</table><table class="wikitable"><tr><th>Shortlist</th></tr></table>`;
+}
+// Wikidata: each award has 40 entries (every third one a winner), years 1960–1999; 1284 won Best Picture in 2020.
+function sparqlMock(q) {
+  const b = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: String(v) }]));
+  if (q.includes("P166")) {
+    const out = [];
+    AWARDS.forEach((_, i) => {
+      for (let k = 0; k < 40; k++) {
+        const first = i === 0 && k === 0;
+        const n = first ? 1284 : 14 + ((i * 131 + k * 37) % 2980);
+        out.push(b({ imdb: ttOf(n), award: `http://www.wikidata.org/entity/Q${9000 + i}`, won: first || k % 3 === 0 ? 1 : 0, date: `${first ? 2020 : 1960 + k}-03-01T00:00:00Z` }));
+      }
+    });
+    return out;
+  }
+  return [...q.matchAll(/wd:Q8(\d{5})/g)].map((m) => b({ item: `http://www.wikidata.org/entity/Q8${m[1]}`, imdb: ttOf(Number(m[1])) }));
+}
 const gz = { "/title.ratings.tsv.gz": zlib.gzipSync(ratings), "/title.basics.tsv.gz": zlib.gzipSync(basics) };
 const dataSrv = http
   .createServer((q, s) => {
     const u = new URL(q.url, "http://x");
     if (gz[u.pathname]) return s.end(gz[u.pathname]);
     const json = (o) => s.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(o));
+    // ---- Awards mocks (Wikipedia API + Wikidata SPARQL) ----
+    if (u.pathname === "/w/api.php") {
+      if (u.searchParams.get("action") === "parse") return json({ parse: { text: italyTableHtml() } });
+      const titles = (u.searchParams.get("titles") || "").split("|");
+      return json({ query: { pages: titles.map((t) => ({ title: t, pageprops: { wikibase_item: wikiQid(t) } })) } });
+    }
+    if (u.pathname === "/sparql") return json({ results: { bindings: sparqlMock(u.searchParams.get("query") || "") } });
     if (/^\/3\/watch\/providers\/(movie|tv)$/.test(u.pathname))
       return json({ results: [{ provider_id: 8, provider_name: "Netflix" }, { provider_id: 1796, provider_name: "Netflix basic with Ads" }, { provider_id: 555, provider_name: "Cinobo" }, { provider_id: 9, provider_name: "Amazon Prime Video" }] });
     if (u.pathname === "/3/search/keyword") {
@@ -80,7 +115,7 @@ let round = 1;
 for (round of [1, 2])
   await new Promise((res, rej) => {
     const p = spawn(process.execPath, [path.join(repo, "build-imdb-data.mjs"), path.join(root, "data")], {
-      env: { ...process.env, TMDB_TOKEN: "test", IMDB_BASE_URL: `http://localhost:${dataPort}`, TMDB_API_BASE: `http://localhost:${dataPort}/3` },
+      env: { ...process.env, TMDB_TOKEN: "test", IMDB_BASE_URL: `http://localhost:${dataPort}`, TMDB_API_BASE: `http://localhost:${dataPort}/3`, WIKIPEDIA_API: `http://localhost:${dataPort}/w/api.php`, WIKIDATA_SPARQL: `http://localhost:${dataPort}/sparql` },
       stdio: "inherit",
     });
     p.on("exit", (code) => (code === 0 ? res() : rej(new Error("build script failed"))));
@@ -252,6 +287,38 @@ await page.click("#lastYearBtn"); await waitStatus(page, /δεδομένα IMDb/
 const lyIds = await page.$$eval("#results .details-link", (n) => n.map((a) => +a.href.match(/\/(\d+)$/)[1]));
 ok("tool: best of the last 365 days", (await page.$eval("#periodFilter", (s) => s.value)) === "365" && (await page.$eval("#sortFilter", (s) => s.value)) === "score" && lyIds.length > 0 && lyIds.every((id) => id % 83 === 0), JSON.stringify(lyIds));
 await page.selectOption("#periodFilter", "all"); await waitStatus(page, /δεδομένα IMDb/);
+// Awards & festivals (Wikidata) and Italy's Oscar submissions (Wikipedia) — v45
+const cardInfo = () => page.$$eval("#results .movie-card", (n) => n.map((c) => ({ id: +c.querySelector(".details-link").href.match(/\/(\d+)$/)[1], award: c.querySelector(".award-line")?.textContent || "", out: /Εκτός ορίου|Χωρίς βαθμολογία/.test(c.querySelector(".rating-label").textContent) })));
+await page.click("#awardsBtn"); await page.waitForSelector("#awardCat");
+ok("awards menu grouped", (await page.$$eval("#awardCat optgroup", (g) => g.map((x) => x.label))).join() === "Oscar,Φεστιβάλ,Άλλα βραβεία ταινιών,Σειρές");
+await page.selectOption("#awardCat", "0"); await page.click("#awardGo"); await waitStatus(page, /Oscar Καλύτερης Ταινίας/);
+let aw = await cardInfo();
+ok("Oscar Best Picture winners (real list)", aw.length > 5 && aw[0].id === 1284 && /Νικητής .*2020/.test(aw[0].award) && aw.every((c) => /🏆 Νικητής/.test(c.award)), `${aw.length} · ${aw[0]?.id} ${aw[0]?.award}`);
+await page.selectOption("#awardWon", "all"); await page.selectOption("#awardFrom", "1970"); await page.selectOption("#awardTo", "1975"); await page.click("#awardGo"); await waitStatus(page, /1970–1975/);
+aw = await cardInfo();
+const awYears = aw.map((c) => +c.award.match(/(\d{4})$/)[1]);
+const awAll = await page.evaluate(async () => { const d = await (await fetch("data/imdb-titles.json")).json(); return d.awards.list.filter((x) => x[1] === 0 && x[2] >= 1970 && x[2] <= 1975).length; });
+ok("awards: every listed title in range shown", aw.length === awAll, `${aw.length}/${awAll}`);
+ok("awards: year range + nominees", aw.length > 0 && awYears.every((y) => y >= 1970 && y <= 1975) && aw.some((c) => /Υποψήφιο/.test(c.award)), JSON.stringify(awYears));
+await page.click("#awardsBtn"); await page.waitForSelector("#awardCat");
+await page.selectOption("#awardWon", "all"); await page.click("#awardGo"); await waitStatus(page, /νικητές & υποψήφιοι/);
+const awFull = await cardInfo();
+const awFullN = await page.evaluate(async () => { const d = await (await fetch("data/imdb-titles.json")).json(); return d.awards.list.filter((x) => x[1] === 0).length; });
+ok("awards: no IMDb rule — low-rated nominees shown too", awFull.length === awFullN && awFull.some((c) => c.out), `${awFull.length}/${awFullN}, outside the rules: ${awFull.filter((c) => c.out).length}`);
+await page.click("#italyOscarBtn"); await page.waitForSelector("#itResult");
+await page.click("#itGo"); await waitStatus(page, /Ιταλία/);
+let it = await cardInfo();
+const itStatus = await status(page);
+ok("Italy: all submissions", it.length > 10 && it.every((c) => /Υποβολή Ιταλίας \d{4}/.test(c.award)) && / από 51 υποβολές/.test(itStatus) && (await page.$$("#itHidden li")).length === 51 - it.length, `${it.length} · ${itStatus}`);
+ok("Italy: no IMDb rule (low-rated submissions shown)", it.length > 36 && it.some((c) => c.out), `${it.length} shown, ${it.filter((c) => c.out).length} outside the rules`);
+ok("Italy: missing films listed honestly", /Lost Film/.test(await page.textContent("#itHidden")));
+await page.selectOption("#itResult", "nominated"); await page.click("#itGo"); await waitStatus(page, /υποψήφιες & νικήτριες/);
+it = await cardInfo();
+ok("Italy: nominated & winners only", it.length > 0 && it.every((c) => /Κέρδισε|Υποψήφια/.test(c.award)), JSON.stringify(it.map((c) => c.award)));
+await page.selectOption("#itResult", "all"); await page.selectOption("#itFrom", "1990"); await page.selectOption("#itTo", "1995"); await page.click("#itGo"); await waitStatus(page, /1990–1995/);
+it = await cardInfo();
+ok("Italy: year filter", it.length > 0 && it.every((c) => { const y = +c.award.match(/Ιταλίας (\d{4})/)[1]; return y >= 1990 && y <= 1995; }), JSON.stringify(it.map((c) => c.award)));
+await page.click("#standardResultsBtn").catch(() => {}); await waitStatus(page, /δεδομένα IMDb/);
 // No Indian-language titles (Bollywood etc.) anywhere
 const indian = (ids) => ids.filter((id) => (id % 71 === 0 || id % 73 === 0) && [0, 5].includes(id % 6));
 const allIds = [];
