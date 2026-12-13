@@ -19,6 +19,30 @@ import { onWatchlistChange, populateWatchGenres, renderWatchlist } from "./watch
 // Details dialog ↔ URL: closing (button, Esc or back) keeps the address bar and history in step.
 let closingFromPopstate = false;
 $("closeDetails").addEventListener("click", () => $("detailsDialog").close());
+// Swipe down to close the details sheet (only when it is scrolled to the top).
+{
+  const dlg = $("detailsDialog"),
+    card = dlg.querySelector(".details-card");
+  let startY = null,
+    dy = 0;
+  dlg.addEventListener("touchstart", (e) => {
+    startY = dlg.scrollTop <= 0 ? e.touches[0].clientY : null;
+    dy = 0;
+  }, { passive: true });
+  dlg.addEventListener("touchmove", (e) => {
+    if (startY === null) return;
+    dy = Math.max(0, e.touches[0].clientY - startY);
+    if (dy > 0) card.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  dlg.addEventListener("touchend", () => {
+    if (startY === null) return;
+    card.style.transition = "transform .2s ease";
+    if (dy > 110) dlg.close();
+    card.style.transform = "";
+    setTimeout(() => (card.style.transition = ""), 220);
+    startY = null;
+  });
+}
 $("detailWatchBtn").addEventListener("click", toggleDetailWatch);
 $("detailPosterBtn").addEventListener("click", openPosterViewer);
 $("closePoster").addEventListener("click", () => $("posterDialog").close());
@@ -57,6 +81,7 @@ $("detailShareBtn").addEventListener("click", async () => {
 });
 
 $("settingsBtn").addEventListener("click", openSettings);
+
 
 $("noticeSettings").addEventListener("click", openSettings);
 

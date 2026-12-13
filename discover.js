@@ -1,4 +1,4 @@
-import { $, dateParams, dateStr, escapeHtml, genreForType, includeAnimation, normalize, periodRange, setStatus, state, themeBit, themeLabel, updateFilterSummary } from "./core.js";
+import { $, dateParams, dateStr, escapeHtml, genreForType, includeAnimation, normalize, periodRange, setStatus, state, themeBit, themeLabel } from "./core.js";
 import { hasImdbData, hasThemeTag, imdbDataDate, queryImdbData, staleDataWarning } from "./imdbData.js";
 import { CINOBO_MIN_VOTES, MIN_IMDB_RATING, MIN_IMDB_VOTES, enrichImdb, finalCombinedScore, finalSort, imdbCoverageNote, isEligible } from "./ratings.js";
 import { renderResults, renderSkeleton } from "./render.js";
@@ -110,7 +110,6 @@ function showFromImdbData(type) {
   updateUrlFromFilters();
 }
 export async function loadDiscover() {
-  updateFilterSummary();
   const isStale = beginLoad();
   const type = $("typeFilter").value;
   state.type = type;
