@@ -6,6 +6,11 @@ import { serviceChipsHtml } from "./services.js";
 import { apiWithRetry, hasTmdbAccess } from "./tmdb.js";
 import { toggleWatch, updatePersonalRating, updateWatchStatus } from "./watchlist.js";
 
+// Rating colour: green 8+, gold 7–8, grey below 7.
+export function ratingClass(v) {
+  return v >= 8 ? "r-high" : v >= 7 ? "r-mid" : "r-low";
+}
+
 export function renderCard(x, container, compact = false, rank = null) {
   const node = $("cardTemplate").content.firstElementChild.cloneNode(true);
   const img = node.querySelector(".poster");
@@ -15,7 +20,29 @@ export function renderCard(x, container, compact = false, rank = null) {
     img.style.visibility = "hidden";
     img.parentElement.style.background = "#202b3c";
   }
-  node.querySelector(".type-tag").textContent = x.media_type === "movie" ? "MOVIE" : "SERIES";
+  node.querySelector(".type-tag").textContent = x.media_type === "movie" ? "Ταινία" : "Σειρά";
+  // v46 cards: rating badge and heart on the poster; the text below stays short (details hold the rest).
+  node.classList.add(compact ? "compact-card" : "card-v2");
+  const rv = primaryRating(x).value;
+  const badge = node.querySelector(".poster-rating");
+  if (rv) {
+    badge.hidden = false;
+    badge.textContent = `★ ${rv.toFixed(1)}`;
+    badge.className = `poster-rating ${ratingClass(rv)}${isEligible(x) ? "" : " r-out"}`;
+  }
+  const heart = node.querySelector(".poster-heart");
+  const isSaved = state.watchlist.some((y) => y.id === x.id && y.media_type === x.media_type);
+  heart.textContent = isSaved ? "♥" : "♡";
+  heart.classList.toggle("saved", isSaved);
+  heart.setAttribute("aria-pressed", String(isSaved));
+  heart.setAttribute("aria-label", isSaved ? "Αφαίρεση από τη Watchlist" : "Προσθήκη στη Watchlist");
+  heart.addEventListener("click", (e) => {
+    e.stopPropagation();
+    heart.classList.remove("pop");
+    void heart.offsetWidth; // restart the animation
+    heart.classList.add("pop");
+    toggleWatch(x);
+  });
   node.querySelector(".year").textContent = (x._date || "").slice(0, 4) || "Άγνωστη ημερομηνία";
   node.querySelector(".rank-number").textContent = rank ? String(rank) : "";
   node.querySelector(".rank-number").hidden = !rank;
@@ -23,6 +50,7 @@ export function renderCard(x, container, compact = false, rank = null) {
   const orig = originalTitleOf(x);
   if (orig) node.querySelector(".movie-title-row").insertAdjacentHTML("afterend", `<p class="original-title" lang="${escapeHtml(x.original_language || "")}">${escapeHtml(orig)}</p>`);
   node.querySelector(".genres").textContent = genreNames(x, x.media_type).join(" · ") || "Είδος μη διαθέσιμο";
+  if (!compact) node.querySelector(".genres").dataset.year = (x._date || "").slice(0, 4);
   if (x._award) node.querySelector(".genres").insertAdjacentHTML("afterend", `<p class="award-line${x._awardWon ? " won" : ""}">${escapeHtml(x._award)}</p>`);
   const pr = primaryRating(x);
   node.querySelector(".votes").textContent = pr.votes ? `${pr.votes.toLocaleString("el-GR")} ψήφοι ${pr.source}` : "";

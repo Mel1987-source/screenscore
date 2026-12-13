@@ -8,6 +8,7 @@ import { loadRecommendations, openNewOnServices, openNewReleaseChoices, openPeop
 import { fold, hasImdbData, loadImdbData, originalTitleOf, reloadImdbData, suggestTitles } from "./imdbData.js";
 import { openImport } from "./importer.js";
 import { importBackupFile, openBackup, v24FamilyList, v24Layout, v24SaveFilters, v25Profile } from "./personal.js";
+import { renderRails } from "./rails.js";
 import { renderSkeleton } from "./render.js";
 import { applyUrlToFilters, initRouter, leaveTitle, setToolInUrl, titleFromUrl, titleShareUrl, toolFromUrl } from "./router.js";
 import { serviceNames } from "./services.js";
@@ -19,6 +20,30 @@ import { onWatchlistChange, populateWatchGenres, renderWatchlist } from "./watch
 // Details dialog ↔ URL: closing (button, Esc or back) keeps the address bar and history in step.
 let closingFromPopstate = false;
 $("closeDetails").addEventListener("click", () => $("detailsDialog").close());
+// Swipe down to close the details sheet (only when it is scrolled to the top).
+{
+  const dlg = $("detailsDialog"),
+    card = dlg.querySelector(".details-card");
+  let startY = null,
+    dy = 0;
+  dlg.addEventListener("touchstart", (e) => {
+    startY = dlg.scrollTop <= 0 ? e.touches[0].clientY : null;
+    dy = 0;
+  }, { passive: true });
+  dlg.addEventListener("touchmove", (e) => {
+    if (startY === null) return;
+    dy = Math.max(0, e.touches[0].clientY - startY);
+    if (dy > 0) card.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  dlg.addEventListener("touchend", () => {
+    if (startY === null) return;
+    card.style.transition = "transform .2s ease";
+    if (dy > 110) dlg.close();
+    card.style.transform = "";
+    setTimeout(() => (card.style.transition = ""), 220);
+    startY = null;
+  });
+}
 $("detailWatchBtn").addEventListener("click", toggleDetailWatch);
 $("detailPosterBtn").addEventListener("click", openPosterViewer);
 $("closePoster").addEventListener("click", () => $("posterDialog").close());
@@ -57,6 +82,16 @@ $("detailShareBtn").addEventListener("click", async () => {
 });
 
 $("settingsBtn").addEventListener("click", openSettings);
+// Collapsible "Φίλτρα" and "Εργαλεία" (v46): the home page stays short.
+for (const [btnId, bodyId] of [["filtersToggle", "filterBody"], ["toolsToggle", "toolsBody"]]) {
+  $(btnId).addEventListener("click", () => {
+    const open = $(bodyId).hidden;
+    $(bodyId).hidden = !open;
+    $(btnId).setAttribute("aria-expanded", String(open));
+  });
+}
+$("serviceFilter").addEventListener("change", renderRails);
+onWatchlistChange(renderRails);
 
 $("noticeSettings").addEventListener("click", openSettings);
 
@@ -313,6 +348,7 @@ $("searchInput").addEventListener("keydown", (e) => {
     try {
       await reloadImdbData();
       genreOptions({ keep: true });
+      renderRails();
       await loadDiscover();
       checkWatchlistArrivals();
       if (syncConfigured()) await syncNow();
@@ -334,6 +370,7 @@ async function start() {
   renderSkeleton();
   await loadImdbData();
   genreOptions({ keep: true }); // list only the categories that today's data has
+  renderRails();
   if (hasTmdbAccess() || hasImdbData()) loadDiscover();
   else {
     $("notice").hidden = false;

@@ -165,6 +165,15 @@ async function setup(ctx, init) {
       return r.fulfill({ status: 200, body: kv.doc || "{}", contentType: "application/json" }); }
     return r.fulfill({ json: tmdb(u) }); });
   await ctx.route("https://image.tmdb.org/**", (r) => r.fulfill({ status: 404 }));
+  // v46: filters and tools are collapsed on the home page; the tests work with them expanded
+  // (the toggles themselves are tested separately).
+  await ctx.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
+    if (window.__keepCollapsed) return;
+    for (const [b, id] of [["filtersToggle", "filterBody"], ["toolsToggle", "toolsBody"]]) {
+      const el = document.getElementById(id);
+      if (el) { el.hidden = false; document.getElementById(b)?.setAttribute("aria-expanded", "true"); }
+    }
+  }));
   await ctx.addInitScript((init) => {
     try {
       if (!sessionStorage.getItem("i")) {
@@ -203,14 +212,33 @@ const first = await page.$eval("#results .movie-card", (c) => c.querySelector(".
 ok("IMDb rating on card", first.startsWith("IMDb"), first);
 const allCards = await page.$$eval("#results .movie-card", (n) => n.map((c) => [parseFloat(c.querySelector(".rating-score").textContent.split("★")[1]), +c.querySelector(".votes").textContent.replace(/\D/g, "")]));
 ok("every title ≥6.0 and ≥500 votes", allCards.every(([r, v]) => r >= 6 && v >= 500), `${allCards.length} titles`);
-// The tools sit above the list (v44), so bring the first cards into view before checking lazy overviews.
-await page.$eval("#resultsTitle", (h) => h.scrollIntoView({ block: "start" }));
-await page.waitForFunction(() => /Ελληνική περίληψη/.test(document.querySelector("#results .overview").textContent), null, { timeout: 5000 }).catch(() => {});
-ok("lazy overview", /Ελληνική περίληψη/.test(await page.textContent("#results .overview")));
+// v46 cards carry no synopsis (it is in the details), so no synopsis requests are made for the list.
+await page.$eval("#resultsTitle", (h) => h.scrollIntoView({ block: "start" })); await page.waitForTimeout(600);
 const lazyCalls = calls.filter((c) => /^\/(movie|tv)\/\d+\?/.test(c)).length;
-ok("lazy overview only for visible cards", lazyCalls > 0 && lazyCalls < 40, `${lazyCalls} requests`);
+ok("v46 cards: no synopsis requests for the list", lazyCalls === 0, `${lazyCalls} requests`);
+ok("v46 cards: rating badge + heart on the poster", (await page.$$("#results .card-v2 .poster-rating:not([hidden])")).length === 100 && (await page.$$("#results .poster-heart")).length === 100);
+ok("v46: no header logo / tagline", !(await page.$(".brand-mark")) && !/PERSONAL CINEMA GUIDE/i.test(await page.textContent("body")));
+const railIds = await page.$$eval("#rails .rail", (n) => n.map((r) => r.dataset.rail));
+ok("v46: home rails", railIds.length >= 2 && railIds.includes("year"), JSON.stringify(railIds));
+await page.$eval("#rails .rail[data-rail='year'] .rail-item", (b) => b.click()); await page.waitForTimeout(300);
+ok("v46: rail item opens details", await page.$eval("#detailsDialog", (d) => d.open));
+await page.click("#closeDetails"); await page.waitForTimeout(300);
+const wl0 = await page.evaluate(() => JSON.parse(localStorage.getItem("screenscore_watchlist") || "[]").length);
+await page.$eval("#results .movie-card:nth-child(3) .poster-heart", (b) => b.click()); await page.waitForTimeout(200);
+const wl1 = await page.evaluate(() => JSON.parse(localStorage.getItem("screenscore_watchlist") || "[]").length);
+await page.$eval("#results .movie-card:nth-child(3) .poster-heart", (b) => b.click()); await page.waitForTimeout(200);
+ok("v46: heart on poster adds/removes", wl1 === wl0 + 1 && (await page.evaluate(() => JSON.parse(localStorage.getItem("screenscore_watchlist") || "[]").length)) === wl0, `${wl0}→${wl1}`);
+{
+  const p2 = await ctxA.newPage(); await p2.addInitScript(() => (window.__keepCollapsed = true));
+  await p2.goto("http://localhost:8770/?type=movie"); await waitStatus(p2, /δεδομένα IMDb/);
+  const collapsed = (await p2.$eval("#filterBody", (e) => e.hidden)) && (await p2.$eval("#toolsBody", (e) => e.hidden));
+  const summary = await p2.textContent("#filterSummary");
+  await p2.click("#filtersToggle");
+  ok("v46: filters & tools collapsed, summary shows active filter, toggle opens", collapsed && /Ταινίες/.test(summary) && !(await p2.$eval("#filterBody", (e) => e.hidden)), summary);
+  await p2.close();
+}
 await page.selectOption("#typeFilter", "tv"); await waitStatus(page, /δεδομένα IMDb/);
-ok("type filter (dataset)", await page.$$eval("#results .type-tag", (n) => n.every((x) => x.textContent === "SERIES")));
+ok("type filter (dataset)", await page.$$eval("#results .type-tag", (n) => n.every((x) => x.textContent === "Σειρά")));
 ok("filters in URL", page.url().includes("type=tv"), page.url());
 await page.selectOption("#minRatingFilter", "8.5"); await page.waitForTimeout(200);
 const mins = await page.$$eval("#results .rating-score", (n) => n.map((x) => parseFloat(x.textContent.split("★")[1])));
@@ -224,11 +252,11 @@ ok("gems via IMDb votes (≥500, or ≥200 on Cinobo)", gems.length > 0 && Math.
 ok("tool in URL", page.url().includes("tool=gems"));
 // Details deep link + back button
 await page.click("#standardResultsBtn"); await waitStatus(page, /δεδομένα IMDb/);
-await page.click("#results .details-link");
+await page.click("#results .movie-title");
 ok("details opens & URL has title", (await page.$eval("#detailsDialog", (d) => d.open)) && /title=(movie|tv)-\d+/.test(page.url()), page.url());
 await page.goBack(); await page.waitForTimeout(300);
 ok("back button closes details", !(await page.$eval("#detailsDialog", (d) => d.open)) && !page.url().includes("title="), page.url());
-await page.click("#results .details-link"); await page.click("#closeDetails"); await page.waitForTimeout(300);
+await page.click("#results .movie-title"); await page.click("#closeDetails"); await page.waitForTimeout(300);
 ok("close button cleans URL", !page.url().includes("title="), page.url());
 // v40: tap poster / title → details; Watchlist button in details; full-size poster
 await page.click("#results .movie-card .poster-wrap"); await page.waitForTimeout(200);
@@ -348,7 +376,7 @@ await page.selectOption("#serviceFilter", "2"); await waitStatus(page, /δεδο
 const cinobo = await page.$$eval("#results .movie-card", (n) => n.map((c) => [...c.querySelectorAll(".service-chip")].map((x) => x.textContent)));
 ok("filter: only Cinobo", cinobo.length > 0 && cinobo.every((c) => c.includes("Cinobo")), `${cinobo.length} titles`);
 ok("service filter in URL", page.url().includes("service=2"));
-await page.click("#results .details-link"); await page.waitForTimeout(500);
+await page.click("#results .movie-title"); await page.waitForTimeout(500);
 const streamTxt = await page.textContent("#detailStreaming");
 ok("details show only Netflix/Cinobo", /Cinobo/.test(streamTxt) && !/Amazon/.test(streamTxt), streamTxt.slice(0, 80));
 await page.click("#closeDetails");
@@ -367,7 +395,7 @@ const lowVotes = await page.$$eval("#results .movie-card", (n) => n.map((c) => c
 ok("Cinobo title with 300 votes shown, non-Cinobo excluded", lowVotes.length === 1 && lowVotes[0].includes("9996") && lowVotes[0].includes("Cinobo"), JSON.stringify(lowVotes));
 await page.fill("#searchInput", ""); await page.press("#searchInput", "Enter");
 // Sync between two devices
-await page.click("#settingsBtn"); await page.fill("#workerProxyUrl", "https://proxy.example"); await page.fill("#syncToken", "s3cret"); await page.click('#settingsForm button[type=submit]');
+await page.click("#navSettings"); await page.fill("#workerProxyUrl", "https://proxy.example"); await page.fill("#syncToken", "s3cret"); await page.click('#settingsForm button[type=submit]');
 await page.waitForTimeout(800);
 ok("device A pushed", kv.doc && JSON.parse(kv.doc).watchlist.length === 3);
 const ctxB = await browser.newContext(); await setup(ctxB, { screenscore_proxy_url: "https://proxy.example", screenscore_sync_token: "s3cret" });
@@ -432,7 +460,7 @@ await page.dispatchEvent("#searchSuggest li[data-i='0']", "pointerdown");
 ok("details: English · Korean", (await page.textContent("#detailOriginal")) === "Parasite · 기생충");
 await page.click("#closeDetails"); await page.fill("#searchInput", "");
 // Theme
-await page.click("#settingsBtn"); await page.click('input[name=theme][value=light]', { force: true });
+await page.click("#navSettings"); await page.click('input[name=theme][value=light]', { force: true });
 const bg = await page.evaluate(() => getComputedStyle(document.querySelector(".movie-card")).backgroundColor);
 ok("light theme", (await page.evaluate(() => document.documentElement.dataset.look)) === "light" && bg === "rgb(255, 255, 255)", bg);
 await page.click('input[name=theme][value=dark]', { force: true }); await page.keyboard.press("Escape");

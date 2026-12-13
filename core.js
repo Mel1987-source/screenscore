@@ -224,3 +224,19 @@ export function normalize(x, type) {
 export function escapeHtml(s) {
   return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
+
+// Short summary of the active filters, shown on the collapsed "Φίλτρα" bar.
+const FILTER_IDS = ["typeFilter", "genreFilter", "periodFilter", "minRatingFilter", "countryFilter", "languageFilter", "serviceFilter", "sortFilter"];
+export function updateFilterSummary() {
+  const el = document.getElementById("filterSummary");
+  if (!el) return;
+  const parts = [];
+  for (const id of FILTER_IDS) {
+    const sel = document.getElementById(id);
+    if (!sel || sel.selectedIndex < 0) continue;
+    const def = id === "sortFilter" ? "score" : id === "minRatingFilter" ? sel.options[0]?.value : id === "serviceFilter" ? "0" : "all";
+    if (sel.value !== def) parts.push(sel.selectedOptions[0].textContent.trim());
+  }
+  el.textContent = parts.length ? parts.join(" · ") : "Όλα";
+  document.getElementById("filtersToggle")?.classList.toggle("active", parts.length > 0);
+}
